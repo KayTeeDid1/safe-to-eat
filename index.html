@@ -203,6 +203,28 @@ const SCENARIOS = {};
 const SNACK_STEP = text => ({ id:'snacks', title:'DID YOU PACK SNACKS?', text, opts:[
   { label:'NOPE', key:'0', snacks:0 }, { label:'ONE', key:'1', snacks:1 }, { label:'TWO', key:'2', snacks:2 } ] });
 
+/* COMPANY: who you came with, and how much they get it (1–5★). Marcus is always 5★.
+   Used at the party and the restaurant. Lists are indexed by company stars: [1★, 2★, 3★, 4★, 5★]. */
+const COMPANY = {
+  socialMult: [1.5, 1.25, 1, 0.6, 0.34],        // how awkward asking feels in front of them (Marcus: 0, alone: 1)
+  serverAcc:  [0, 0, 0.05, 0.10, 0.15],         // restaurant: added to your server's honesty (max 98%)
+  plateGood:  [0.35, 0.50, 0.65, 0.85, 0.95],   // party, if they made your plate: chance each thing they did was right
+  plateAcc:   [0.50, 0.65, 0.80, 0.95, 0.98],   // ...chance they tell you the truth about it
+  plateC:     [30, 40, 50, 60, 70],             // ...its starting certainty
+  plateA:     [35, 28, 20, 12, 6],              // ...its starting risk (before the roll)
+  plateCost:  [3, 2, 1, 0, 0],                  // ...happy cost of asking them again about it
+};
+const cStars = X => X.who === 'marcus' ? 5 : X.who === 'people' ? +X.company : 0;   // 0 = you came alone
+const HELPER = X => cStars(X) >= 4;   // 4–5★ (and Marcus) ask for you
+const WHO_STEP = soloSoon => ({ id:'who', title:'WHO ARE YOU WITH?', opts:[
+  { label:'Marcus', key:'marcus' },
+  { label:'Friends or coworkers', key:'people' },
+  { label:'Just me', key:'solo', soon:soloSoon } ] });
+const COMPANY_STEP = { id:'company', title:'HOW MUCH DO THEY GET IT?', text:'Rate how much the people you came with get celiac.',
+  when: X => X.who === 'people',
+  opts:[1, 2, 3, 4, 5].map(n => ({ label:'★'.repeat(n), key:String(n) })) };
+const socialFor = X => X.who === 'marcus' ? 0 : cStars(X) ? COMPANY.socialMult[cStars(X) - 1] : 1;
+
 /* ---------------- PARTY ---------------- */
 SCENARIOS.party = {
   id:'party', startFull:40, startHap:80, qcost:[0],
@@ -215,11 +237,37 @@ SCENARIOS.party = {
     { id:'host', title:"WHO'S HOSTING?", text:'Rate how much you trust the host with your food.',
       opts:[1, 2, 3, 4, 5].map(n => ({ label:'★'.repeat(n), key:String(n),
         mod:{ base:{ C:0, A:0, r:[-5, 10] }, dC:(n - 3) * 8, dA:[16, 8, 0, -8, -18][n - 1], startHap:80 + (n - 3) * 5 } })) },
+    WHO_STEP(false),
+    COMPANY_STEP,
+    { id:'plate', title:'WHO MADE YOUR PLATE?', text:'Someone set a plate aside for you.', when: X => X.who !== 'solo', opts:[
+      { label:'The host', key:'host' },
+      { label:'Marcus. He brought it from home.', key:'buddy', when: X => X.who === 'marcus' },
+      { label:'My friend. They brought it from home.', key:'buddy', when: X => X.who === 'people' } ] },
     SNACK_STEP("Each one fills you up by 20. They're safe, but eating your own rice cakes while everyone else eats costs a little happiness."),
   ],
 
+  /* Runs after the setup picks: who you came with, and who made your plate. */
+  prep(sc, X) {
+    const cs = cStars(X);
+    sc.cstars = cs;
+    sc.socialMult = socialFor(X);
+    sc.buddy = companion('party', X);
+    sc.plateBy = X.plate === 'buddy' ? 'buddy' : 'host';   // only whoever made the plate can answer for it
+    if (sc.plateBy === 'buddy') {
+      const m = X.who === 'marcus';
+      sc.plateMaker = m ? 'Marcus' : 'your friend';
+      sc.plateAcc = m ? 1 : COMPANY.plateAcc[cs - 1];
+      sc.foods = { ...sc.foods, setaside: buddyPlate(m, cs) };
+    }
+  },
+
   /* ASKING PEOPLE. Each list is indexed by host stars: [1★, 2★, 3★, 4★, 5★]. */
   people:{
+    kindChance: 0.12,   // once per party, chatting with a guest might find you an ally
+    kindGuest:[
+      { t:'"Oh! I have strict dietary stuff too. We can hang out and not eat together, if that makes it less awkward!"', dP:10 },
+      { t:'"My sister has celiac. I always feel bad at these things. Want to go sit on the porch?"', dP:8 },
+    ],
     hostHere:  [0.15, 0.60, 0.80, 1, 1],              // chance the host is in the room
     helps:     { host:[0.30, 0.50, 0.50, 0.90, 0.95],  // chance they try to help
                  guest:[0.10, 0.20, 0.40, 0.65, 0.80] },
@@ -246,11 +294,11 @@ SCENARIOS.party = {
     '..g.......g.',
     '....CCC.....',
     'B...........',
-    '........g...',
+    '...hc...g...',
     '............',
     'WWWWWDWWWWWW',
   ],
-  obj:{ T:'buffet', K:'setaside', B:'snacks', D:'door', g:'npc', o:'host' },
+  obj:{ T:'buffet', K:'setaside', B:'snacks', D:'door', g:'npc', o:'host', c:'buddy', h:'buddy' },
   prompts:{ buffet:'Check the buffet', setaside:'Check the plate on the counter', snacks:'Open your bag', door:'Leave the party', host:'Talk to the host' },
   npc:{ name:'A guest', prompt:'Talk to a guest', pals:[0,1,2], quips:[
     { t:'"Is it, like, an allergy? Or a diet thing?"', dP:-4 },
@@ -466,32 +514,128 @@ SCENARIOS.home = {
 };
 
 /* ---------------- RESTAURANT ----------------
-   Setup: who you're with → how the place got picked → cuisine → snacks.
+   Setup: who you're with (+ their stars) → how the place got picked → cuisine → snacks.
    The place sets the base numbers and how much the server can be trusted (trust 1–5,
    indexed like the party host's stars). Unless someone else picked it last-minute,
    you looked at the menu ahead of time and came with a planned dish.
    Questions without `ask` you answer yourself; questions with `ask` go to your server,
-   either directly or through a friend who asks for you (free, and they always ask). */
+   either directly or through a 4–5★ friend (or Marcus) who asks for you (free, and they always ask). */
+/* ---------------- WHO YOU CAME WITH ----------------
+   Your company, by scenario and stars. 4–5★ (and Marcus) are helpers: they ask for you.
+   1–3★ are two people at your table who don't ask for you. Lines are drafts. */
 const NPC_MARCUS_OUT = { name:'Marcus', prompt:'Talk to Marcus', pals:[3], helper:true, quips:[
   { t:'"Want me to ask about the fryer?"', dP:5 },
   { t:'"I already told them it\'s celiac, not a preference."', dP:6 },
   { t:'"Whatcha thinkin? We can split something."', dP:[8,12] },
   { t:'"We can always just go to our usual spot."', dP:5 },
 ]};
-const NPC_BESTIE = { name:'Your bestie', prompt:'Talk to your bestie', pals:[0], helper:true, badge:'heart', quips:[
-  { t:'"I got it. Excuse me, can we ask about the gluten-free stuff?"', dP:6 },
-  { t:'"You want me to grill the waiter? Because I will."', dP:5 },
-  { t:'"We can leave and get tacos. I truly do not care."', dP:5 },
-  { t:'"I\'m keeping the bread basket on MY side."', dP:4 },
+const NPC_MARCUS_PARTY = { name:'Marcus', prompt:'Talk to Marcus', pals:[3], helper:true, quips:[
+  { t:'"I\'ll go ask about the dip. Stay here."', dP:5 },
+  { t:'"Say the word and we\'ll leave. I mean it."', dP:6 },
+  { t:'"I brought extra rice cakes, just in case."', dP:5 },
 ]};
-const NPC_COWORK = { name:'Coworker', prompt:'Talk to your coworkers', two:true, pals:[1,2], quips:[
-  { t:'"Ooh, is it a keto thing?"', dP:-4 },
-  { t:'"You can just pick the croutons off, right?"', dP:-5 },
-  { t:'"Don\'t mind us, we\'re getting the bread."', dP:-4 },
-  { t:'"Sorry, we kind of ordered already."', dP:-4 },
-  { t:'"I feel so bad eating this in front of you."', dP:-3 },
-]};
-const WITH_FRIEND = X => X.who === 'marcus' || X.who === 'bestie';
+const REST_COMPANY = [
+  { name:'Your company', prompt:'Talk to your table', two:true, pals:[1,2], quips:[   // 1★
+    { t:'"Ooh, is it a keto thing?"', dP:-4 },
+    { t:'"You can just pick the croutons off, right?"', dP:-5 },
+    { t:'"Don\'t mind us, we\'re getting the bread."', dP:-4 },
+    { t:'"Sorry, we kind of ordered already."', dP:-4 },
+  ]},
+  { name:'Your company', prompt:'Talk to your table', two:true, pals:[1,2], quips:[   // 2★
+    { t:'"Is gluten-free a lot healthier?"', dP:-2 },
+    { t:'"I feel so bad eating this in front of you."', dP:-3 },
+    { t:'"Sorry, we kind of ordered already."', dP:-3 },
+  ]},
+  { name:'Your company', prompt:'Talk to your table', two:true, pals:[1,2], quips:[   // 3★
+    { t:'"What are you thinking of getting?"', dP:0 },
+    { t:'"Let us know if you want to go somewhere else."', dP:3 },
+    { t:'"Is the fish any good here?"', dP:0 },
+  ]},
+  { name:'Your friend', prompt:'Talk to your friend', pals:[2], helper:true, quips:[   // 4★
+    { t:'"Want me to ask about that one?"', dP:4 },
+    { t:'"Tell me what you need. I\'ll do the talking."', dP:5 },
+    { t:'"We can split something if you want."', dP:4 },
+  ]},
+  { name:'Your bestie', prompt:'Talk to your bestie', pals:[0], helper:true, badge:'heart', quips:[   // 5★
+    { t:'"I got it. Excuse me, can we ask about the gluten-free stuff?"', dP:6 },
+    { t:'"You want me to grill the waiter? Because I will."', dP:5 },
+    { t:'"We can leave and get tacos. I truly do not care."', dP:5 },
+    { t:'"I\'m keeping the bread basket on MY side."', dP:4 },
+  ]},
+];
+const PARTY_COMPANY = [
+  { name:'Your company', prompt:'Talk to the people you came with', two:true, pals:[1,2], quips:[   // 1★
+    { t:'"Just try a little! It\'s a party!"', dP:-5 },
+    { t:'"Can\'t you take a pill for it or something?"', dP:-4 },
+    { t:'"You\'re being kind of a lot about the food."', dP:-5 },
+  ]},
+  { name:'Your company', prompt:'Talk to the people you came with', two:true, pals:[1,2], quips:[   // 2★
+    { t:'"Is it really that bad if you have a little?"', dP:-3 },
+    { t:'"There\'s veggies! Those are safe, right?"', dP:-2 },
+    { t:'"Sorry, I didn\'t think to check anything."', dP:-2 },
+  ]},
+  { name:'Your company', prompt:'Talk to the people you came with', two:true, pals:[1,2], quips:[   // 3★
+    { t:'"Fun party, huh?"', dP:1 },
+    { t:'"Have you tried the dip? Oh wait. Sorry!"', dP:-1 },
+    { t:'"Want to grab a drink?"', dP:1 },
+  ]},
+  { name:'Your friend', prompt:'Talk to your friend', pals:[2], helper:true, quips:[   // 4★
+    { t:'"Want me to ask the host about anything?"', dP:4 },
+    { t:'"Stick with me. I\'ll run interference."', dP:4 },
+  ]},
+  { name:'Your bestie', prompt:'Talk to your bestie', pals:[0], helper:true, badge:'heart', quips:[   // 5★
+    { t:'"I already scoped out the buffet. Want the report?"', dP:5 },
+    { t:'"If anyone says \'just a little won\'t hurt,\' I\'m fighting them."', dP:5 },
+    { t:'"We can leave and get tacos. I truly do not care."', dP:5 },
+  ]},
+];
+function companion(where, X) {
+  const cs = cStars(X);
+  if (!cs) return null;
+  if (X.who === 'marcus') return where === 'party' ? NPC_MARCUS_PARTY : NPC_MARCUS_OUT;
+  return (where === 'party' ? PARTY_COMPANY : REST_COMPANY)[cs - 1];
+}
+
+/* The party plate, when the person you came with made it at home.
+   Marcus always gets it right (p = 1); the risk is the counter, not him. */
+function buddyPlate(m, cs) {
+  const p = m ? 1 : COMPANY.plateGood[cs - 1];
+  return {
+    name:'A PLATE FROM HOME', short:'Your plate', fill:35, abs:true,
+    c: m ? 75 : COMPANY.plateC[cs - 1], a: m ? 3 : COMPANY.plateA[cs - 1],
+    blurb:`${m ? 'Marcus' : 'Your friend'} made it at home and brought it. Now it's on the kitchen counter, next to the bread basket.`,
+    qs:[
+      { id:'stored', text:'Is the foil still sealed all the way around?', opts:[
+        { key:'y', label:'Yes', c:5, a:-5, r:[-2,2] },
+        { key:'n', label:"No, it's been opened", c:-15, a:12, r:[0,5] },
+        { key:'i', label:"Can't tell", c:-5, a:3, r:[0,6] } ] },
+      { id:'spot', text:'Is it still where it was left?', opts:[
+        { key:'y', label:'Yes', c:5, a:-3, r:[-2,2] },
+        { key:'n', label:'No, someone moved it next to the rolls', c:-10, a:10, r:[0,5] },
+        { key:'i', label:"Can't tell", c:-3, a:2, r:[0,4] } ] },
+      { id:'ingr', ask:true, text:"What's in it?",
+        truths:[ { key:'s', p, a:-5, fact:'Plain chicken, rice, and veggies.' },
+                 { key:'h', a:15, fact:'The marinade had regular soy sauce, which is made with wheat.' } ],
+        reports:{ s:{ say:'"Chicken, rice, and veggies. Just salt and pepper."', c:10 },
+                  h:{ say:'"Teriyaki chicken! I used the soy sauce we had."', c:-12 },
+                  u:{ say:'"Uh, I kind of threw it together?"', c:-8 } } },
+      { id:'kitchen', ask:true, text:'Did they use clean pans and a clean cutting board?',
+        truths:[ { key:'y', p, a:-6, fact:'Clean pans, a clean board, nothing shared.' },
+                 { key:'n', a:10, fact:'They cut the chicken on the same board they use for bread.' } ],
+        reports:{ y:{ say:'"Fresh pans, clean board. I washed everything first."', c:10 },
+                  n:{ say:'"I used the board I always use. Is that bad?"', c:-10 },
+                  u:{ say:'"I think so? I didn\'t really think about it."', c:-5 } } },
+    ],
+    secrets:[
+      { when:(s, f) => f.A - f.A0 >= 10, text:'While it sat there, someone peeled back the foil to "just see what it was," holding a roll.' },
+      { when:(s, f) => f.truth.ingr === 'h', text:"They used regular soy sauce in the marinade. They didn't know it's made with wheat." },
+      { when:(s, f) => f.truth.kitchen === 'n', text:'They cut the chicken on the same board they use for bread.' },
+      { when:s => has(s,'spot','n') || !has(s,'stored','y'), text:'Someone opened the foil to peek, and it sat open next to the bread basket for an hour.' },
+      { when:() => true, text: m ? 'Marcus did everything right. You never get a break from worrying, but having Marcus on your side makes a big difference.'
+                                 : 'Your friend made it with care, and it got here safe.' },
+    ],
+  };
+}
 
 SCENARIOS.restaurant = {
   id:'restaurant', startFull:45, startHap:80, qcost:[0],
@@ -505,16 +649,13 @@ SCENARIOS.restaurant = {
     last:'Dinner got picked for you. You\'re seeing this menu for the first time, at the table.',
   })[X.place] + (X.cuisine === 'bread' ? ' The bread basket beat you to the table.' : ''),
   setup:[
-    { id:'who', title:'WHO ARE YOU WITH?', opts:[
-      { label:'Marcus', key:'marcus', mod:{ npc:NPC_MARCUS_OUT, socialMult:0 } },
-      { label:"A bestie who'll ask for me", key:'bestie', mod:{ npc:NPC_BESTIE, socialMult:0.34 } },
-      { label:"Coworkers, or people I don't know well", key:'cowork', mod:{ npc:NPC_COWORK, socialMult:1.5 } },
-      { label:'Just me', key:'solo', soon:true, mod:{ npc:null } } ] },
+    WHO_STEP(true),
+    COMPANY_STEP,
     { id:'place', title:'HOW DID THIS PLACE GET PICKED?', opts:[
       { label:'Our place. Tested, usually safe.', key:'known', mod:{ base:{ C:75, A:25, r:[-5,15] } } },
-      { label:'They picked it and vetted it for me', key:'vetted', when:WITH_FRIEND,
+      { label:'They picked it and vetted it for me', key:'vetted', when:HELPER,
         mod:{ base:{ C:80, A:15, r:[-5,10] }, startHap:88 } },
-      { label:"They know it well, but it's new to me", key:'friend', when:WITH_FRIEND,
+      { label:"They know it well, but it's new to me", key:'friend', when: X => cStars(X) >= 3,
         mod:{ base:{ C:60, A:28, r:[-5,15] } } },
       { label:'Somewhere new to all of us', key:'new', mod:{ base:{ C:40, A:40, r:[-5,15] } } },
       { label:'Someone else picked it, and I just found out', key:'last',
@@ -532,8 +673,12 @@ SCENARIOS.restaurant = {
     sc.stars = { known:4, vetted:5, friend:4, new:3, last:2 }[X.place];
     // Better places have better kitchens: added to the chance each "ask the server" fact is the safe one.
     sc.truthBoost = { known:0.15, vetted:0.25, friend:0.15, new:0, last:-0.05 }[X.place];
-    // With Marcus or a bestie at a place the staff know, the server is more honest. Coworkers or alone: unchanged.
-    if (WITH_FRIEND(X)) sc.accOverride = { known:0.95, vetted:0.98, friend:0.98 }[X.place];
+    // Who you're with: how awkward asking feels, who's at the table, and how honest the server is with you.
+    const cs = cStars(X);
+    sc.cstars = cs;
+    sc.socialMult = socialFor(X);
+    sc.buddy = companion('restaurant', X);
+    sc.serverAccBonus = cs ? COMPANY.serverAcc[cs - 1] : 0;
     const foods = { ...sc.foods };
     if (X.place !== 'last') foods.gfitem = { ...foods.gfitem,
       name:'THE DISH YOU PLANNED ON', short:'Your planned dish', c:foods.gfitem.c + 15, a:foods.gfitem.a - 5,
@@ -549,7 +694,7 @@ SCENARIOS.restaurant = {
   people:{
     hostTitle:'YOUR SERVER', hostShort:'Server', hostWho:'your server',
     hostBlurb:'Busy, but stopping by your table.',
-    findMsg: X => WITH_FRIEND(X) ? 'Flag down your server, or have the person you came with ask for you.' : 'Go flag down your server.',
+    findMsg: X => HELPER(X) ? 'Flag down your server, or have the person you came with ask for you.' : 'Go flag down your server.',
     hostHere:  [1, 1, 1, 1, 1],
     helps:     { host:[0.50, 0.65, 0.75, 0.90, 0.95], guest:[0, 0, 0, 0, 0] },
     accurate:  { host:[0.55, 0.65, 0.75, 0.90, 0.95], guest:[0, 0, 0, 0, 0] },
@@ -573,12 +718,12 @@ SCENARIOS.restaurant = {
     '............',
     '........o...',
     '...TTTh.....',
-    '..gTTTP.....',
+    '..cTTTP.....',
     '........XX..',
     '............',
     'WWWWWDWWWWWW',
   ],
-  obj:{ M:'menu', T:'fries', U:'house', P:'snacks', D:'door', g:'npc', o:'host' },
+  obj:{ M:'menu', T:'fries', U:'house', P:'snacks', D:'door', c:'buddy', h:'buddy', o:'host' },
   prompts:{ menu:'Read the menu', fries:'Check the fries on the table', house:'Look at the soup',
             snacks:'Open your purse', door:'Ask for the check', host:'Talk to your server' },
   npc:null,
@@ -741,9 +886,10 @@ function buildScenario(id, picks) {
   sc.base = base;
   const X = {}; for (const k in picks) X[k] = picks[k].key;
   if (sc.prep) sc.prep(sc, X);          // scenario-specific setup (restaurant: server trust, planned dish, surprises)
-  if (!sc.npc) sc.map = sc.map.map(r => r.replace(/[gh]/g, '.'));
-  else if (!sc.npc.two) sc.map = sc.map.map(r => r.replace(/h/g, '.'));
-  else sc.map = sc.map.map(r => r.replace(/h/g, 'g'));
+  if (!sc.npc) sc.map = sc.map.map(r => r.replace(/g/g, '.'));
+  // The people you came with ('c', plus 'h' when it's two of them).
+  if (!sc.buddy) sc.map = sc.map.map(r => r.replace(/[ch]/g, '.'));
+  else if (!sc.buddy.two) sc.map = sc.map.map(r => r.replace(/h/g, '.'));
   // Host NPC ('o' on the map): rolled once per game from the host's stars, then stays put.
   if (sc.people) {
     if (sc.stars == null) sc.stars = +(picks.host ? picks.host.key : 3);
@@ -756,7 +902,8 @@ function buildScenario(id, picks) {
 function loadScenario(sc) {
   SC = sc; MAP = SC.map; rects = {}; npcs = [];
   MAP.forEach((row, y) => [...row].forEach((ch, x) => {
-    if (ch === 'g') { npcs.push({ x, y, kind:'npc' }); return; }
+    if (ch === 'g') { npcs.push({ x, y, kind:'npc', n:npcs.filter(o => o.kind === 'npc').length }); return; }
+    if (ch === 'c' || ch === 'h') { npcs.push({ x, y, kind:'buddy', n:npcs.filter(o => o.kind === 'buddy').length }); return; }
     if (ch === 'o') { npcs.push({ x, y, kind:'host' }); return; }
     if (ch === '.' || ch === 'W') return;
     const r = rects[ch] || (rects[ch] = { x0:x, y0:y, x1:x, y1:y });
@@ -779,7 +926,7 @@ function newGame(id, picks = {}) {
     // Questions only a person can answer: roll the hidden truth now. It's part of the real risk from the start.
     const truth = {};
     for (const q of F.qs) if (q.ask) {
-      const pGood = Math.min(0.95, Math.max(0.05, q.truths[0].p + (SC.truthBoost || 0)));
+      const p0 = q.truths[0].p, pGood = p0 >= 1 ? 1 : Math.min(0.95, Math.max(0.05, p0 + (SC.truthBoost || 0)));   // p 1 = always right (Marcus)
       const t = Math.random() < pGood ? q.truths[0] : q.truths[1];
       truth[q.id] = t.key; A = clamp(A + t.a);
     }
@@ -788,8 +935,8 @@ function newGame(id, picks = {}) {
   S.actions = 0; S.surpriseAt = ri([3, 6]);
   // VISITS: how many times you walked up to each thing in the room. Tracked everywhere; affects nothing (yet).
   S.visits = {};
-  for (const name of [...new Set(Object.values(SC.obj).map(visitKey)), ...(SC.menu || [])])
-    if (name !== 'house' || SC.foods.house) S.visits[name] = 0;   // the rare soup only when it's coming
+  const inRoom = Object.keys(SC.obj).filter(ch => MAP.some(r => r.includes(ch)) || (SC.obj[ch] === 'house' && SC.foods.house));   // the rare soup only when it's coming
+  for (const name of [...new Set(inRoom.map(ch => visitKey(SC.obj[ch]))), ...(SC.menu || [])]) S.visits[name] = 0;
   let intro = val(SC.intro);
   if (SC.pleasant) {   // last-minute place turns out to be great
     for (const f of Object.values(S.foods)) { f.C = clamp(f.C + 15); f.A = clamp(f.A - 10); f.A0 = f.A; }
@@ -809,15 +956,15 @@ function startSetup(id) {
   if (!steps || !steps.length) { newGame(id); return; }
   SU = { id, step:0, picks:{} }; show('setup'); renderSetup();
 }
-function visibleOpts(st) {
-  const X = {}; for (const k in SU.picks) X[k] = SU.picks[k].key;
-  return st.opts.filter(o => !o.when || o.when(X));   // some options only make sense after earlier picks
-}
+const pickX = () => { const X = {}; for (const k in SU.picks) X[k] = SU.picks[k].key; return X; };
+// Some steps and options only make sense after earlier picks (e.g. company stars only if you came with people).
+const liveSteps = () => SCENARIOS[SU.id].setup.filter(st => !st.when || st.when(pickX()));
+const visibleOpts = st => st.opts.filter(o => !o.when || o.when(pickX()));
 function renderSetup() {
-  const steps = SCENARIOS[SU.id].setup, st = steps[SU.step], opts = visibleOpts(st);
+  const steps = liveSteps(), st = steps[SU.step], opts = visibleOpts(st);
   const short = opts.every(o => o.label.length <= 6);
   const btns = opts.map((o, i) => `<button class="btn" data-pick="${i}"${o.soon ? ' disabled' : ''}>${o.label}${o.soon ? ' <span class="tag soon">SOON</span>' : ''}</button>`).join('');
-  $('setupBox').innerHTML = `${steps.length > 1 ? `<p class="lbl">${SU.step + 1} OF ${steps.length}</p>` : ''}
+  $('setupBox').innerHTML = `${steps.length > 1 ? `<p class="lbl">STEP ${SU.step + 1}</p>` : ''}
     <h2>${st.title}</h2>${st.text ? `<p>${st.text}</p>` : ''}
     <div class="${short ? 'row' : 'stack'}">${btns}</div>
     <div class="row"><button class="btn ghost" data-sback>${SU.step ? 'BACK' : 'MENU'}</button></div>`;
@@ -825,11 +972,13 @@ function renderSetup() {
 }
 $('setupBox').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !SU) return;
-  const steps = SCENARIOS[SU.id].setup;
   if (b.hasAttribute('data-sback')) { if (SU.step) { SU.step--; renderSetup(); } else show('title'); return; }
-  const st = steps[SU.step];
+  const st = liveSteps()[SU.step];
   SU.picks[st.id] = visibleOpts(st)[+b.dataset.pick];
-  if (++SU.step >= steps.length) newGame(SU.id, SU.picks); else renderSetup();
+  const steps = liveSteps();
+  if (++SU.step < steps.length) { renderSetup(); return; }
+  const picks = {}; for (const s2 of steps) picks[s2.id] = SU.picks[s2.id];   // drop picks from steps that no longer apply
+  newGame(SU.id, picks);
 });
 
 /* One action: fullness change (negative = it takes time, you get hungrier), then happiness fallout.
@@ -886,7 +1035,7 @@ function renderMsg() {
   let h;
   if (dlg) h = '';
   else if (flashMsg && (flashSticky || performance.now() < flashUntil)) h = flashMsg;
-  else if (target) h = `<b>A:</b> ${target.kind === 'npc' ? (SC.npc.prompt || 'Talk') : SC.prompts[target.kind]}`;
+  else if (target) h = `<b>A:</b> ${target.kind === 'npc' ? (SC.npc.prompt || 'Talk') : target.kind === 'buddy' ? SC.buddy.prompt : SC.prompts[target.kind]}`;
   else h = 'Walk up to something and press <b>A</b>.';
   if (h !== lastMsg) { $('msg').innerHTML = h; lastMsg = h; }
 }
@@ -912,9 +1061,10 @@ function interact() {
   if (mode !== 'play' || dlg || P.moving || !target) return;
   const k = target.kind;
   S.visits[visitKey(k)] = (S.visits[visitKey(k)] || 0) + 1;
-  if ((k === 'npc' || k === 'host') && SC.people) {
-    // host = party host or restaurant server; guest = party guest; friend = Marcus/bestie who'll ask for you
-    const who = k === 'host' ? 'host' : SC.id !== 'restaurant' ? 'guest' : SC.npc.helper ? 'friend' : 'coworker';
+  if ((k === 'npc' || k === 'host' || k === 'buddy') && SC.people) {
+    // host = party host or restaurant server; guest = party guest;
+    // friend = who you came with, 4–5★ or Marcus (asks for you); company = who you came with, 1–3★ (doesn't)
+    const who = k === 'host' ? 'host' : k === 'npc' ? 'guest' : SC.buddy.helper ? 'friend' : 'company';
     dlg = { kind:'person', who, note:'' }; openDialog(); renderPerson(); return;
   }
   if (k === 'npc') {
@@ -933,7 +1083,8 @@ function interact() {
 
 /* Names used in S.visits: people get a role name instead of 'npc'. */
 function visitKey(kind) {
-  if (kind === 'npc') return SC.id === 'party' ? 'guest' : SC.id === 'home' ? 'marcus' : SC.npc && SC.npc.helper ? 'friend' : 'coworkers';
+  if (kind === 'npc') return SC.id === 'party' ? 'guest' : 'marcus';   // home: Marcus
+  if (kind === 'buddy') return S && S.setup.who === 'marcus' ? 'marcus' : SC.buddy && SC.buddy.helper ? 'friend' : 'company';
   if (kind === 'host') return SC.id === 'party' ? 'host' : 'server';
   return kind;
 }
@@ -977,60 +1128,88 @@ function renderFood() {
   D.innerHTML = h; focusFirst();
 }
 
-/* ---------- Asking people (party) ---------- */
-function openAsks() {
-  const out = [];
+/* ---------- Asking people ---------- */
+/* Who actually answers when `who` is asked about this food (null = they can't).
+   Only whoever made your party plate can answer for it. */
+function answererFor(who, fid) {
+  const plate = SC.plateBy && fid === 'setaside';
+  if (who === 'host') return plate && SC.plateBy !== 'host' ? null : 'host';
+  if (who === 'guest') return plate ? null : 'guest';
+  if (plate && SC.plateBy === 'buddy') return 'buddy';                       // they made it, so they know
+  if (who === 'friend') return SC.hostHere ? 'host' : plate ? null : 'guest';  // they ask around for you
+  return null;                                                                // 1–3★ company won't ask for you
+}
+function openAsks(who) {
+  const asks = [], blocked = new Set();
   for (const fid in SC.foods) {
     const F = SC.foods[fid], f = S.foods[fid];
     if (F.surprise && !S.houseArrived) continue;
     if (f.removed || f.status === 'ate' || f.status === 'glutened') continue;
     if (!S.visits[fid]) continue;   // only ask about food you've actually seen
-    for (const q of F.qs) if (q.ask && !f.ans[q.id]) out.push({ fid, q });
+    for (const q of F.qs) if (q.ask && !f.ans[q.id]) {
+      const ans = answererFor(who, fid);
+      if (ans) asks.push({ fid, q, ans }); else blocked.add(fid);
+    }
   }
-  return out;
+  return { asks, blocked };
 }
-function askCost(who, f) {
-  if (who === 'friend') return [0, 0];                     // they ask for you: no social cost
+function askCost(who, f, ans) {
+  if (who === 'friend' && ans !== 'buddy') return [0, 0];  // they ask for you: no social cost
   if (f.asks === 0) return [0, 0];                         // first ask about each food is free
-  if (who === 'host') { const [lo, hi] = SC.people.hostCost[SC.stars - 1], m = socialMult(); return [Math.round(lo * m), Math.round(hi * m)]; }
-  const c = Math.max(0, SC.people.otherCost[SC.stars - 1] - S.otherDiscount);
+  const m = socialMult();
+  if (ans === 'buddy') { const c = SC.buddy.helper ? 0 : COMPANY.plateCost[SC.cstars - 1]; return [c, c]; }
+  if (ans === 'host') { const [lo, hi] = SC.people.hostCost[SC.stars - 1]; return [Math.round(lo * m), Math.round(hi * m)]; }
+  const c = Math.round(Math.max(0, SC.people.otherCost[SC.stars - 1] - S.otherDiscount) * m);
   return [c, c];
 }
 const costTag = ([lo, hi]) => hi ? `<span class="tag">HAPPY −${lo === hi ? hi : lo + '–' + hi}</span>` : '';
+const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
 
 function renderPerson() {
-  const who = dlg.who, pp = SC.people, asks = who === 'coworker' ? [] : openAsks();
+  const who = dlg.who, pp = SC.people, bud = SC.buddy, rest = SC.id === 'restaurant';
+  const { asks, blocked } = openAsks(who);
   dlg.asks = asks;
-  const title = who === 'host' ? (pp.hostTitle || 'THE HOST') : who === 'guest' ? 'A GUEST'
-              : who === 'friend' ? SC.npc.name.toUpperCase() : 'YOUR COWORKERS';
-  const blurb = who === 'host' ? (pp.hostBlurb || `Your ${'★'.repeat(SC.stars)} host.`)
-              : who === 'guest' ? 'Someone at the party, plate in hand.'
-              : who === 'friend' ? "They'll ask your server for you. No problem, no awkwardness."
-              : "They don't know, and they're not going to ask.";
+  const title = who === 'host' ? (pp.hostTitle || 'THE HOST') : who === 'guest' ? 'A GUEST' : bud.name.toUpperCase();
+  let blurb = who === 'host' ? (pp.hostBlurb || `Your ${'★'.repeat(SC.stars)} host.`)
+            : who === 'guest' ? 'Someone at the party, plate in hand.'
+            : who === 'friend' ? (rest ? "They'll ask your server for you. No problem, no awkwardness." : "They'll ask around for you. No awkwardness.")
+            : rest ? "They don't know, and they're not going to ask." : "They came with you, but they're not going to ask around for you.";
+  if ((who === 'friend' || who === 'company') && SC.plateBy === 'buddy') blurb += SC.plateMaker === 'Marcus' ? ' He made your plate, so he can tell you about it.' : ' They made your plate, so they can tell you about it.';
   let h = `<h2>${title}</h2><p class="blurb">${blurb}</p><p class="note">${dlg.note || ''}</p>`;
-  if (asks.length) h += `<p class="muted">${who === 'friend' ? 'Will you ask about:' : "Ask about something you couldn't check for yourself:"}</p>
-       <div class="stack">${asks.map((a, i) => `<button class="btn" data-ask="${i}">${SC.foods[a.fid].short}: ${a.q.text}${costTag(askCost(who, S.foods[a.fid]))}</button>`).join('')}</div>`;
-  else if (who !== 'coworker') h += `<p class="muted">${Object.keys(SC.foods).some(id => S.visits[id]) ? "You've asked about everything you've seen so far." : "You haven't looked at any of the food yet, so there's nothing to ask about."}</p>`;
+  const plateBlocked = blocked.has('setaside') && SC.plateBy;
+  const blockNote = !plateBlocked ? ''
+    : who === 'guest' ? "They didn't make your plate, so they can't tell you about it."
+    : who === 'host' ? `${cap(SC.plateMaker)} made your plate, so ask ${SC.plateMaker === 'Marcus' ? 'him' : 'them'} about it.`
+    : who === 'friend' ? "They'd ask the host about your plate, but the host is nowhere to be found." : '';
+  if (asks.length) h += `<p class="muted">${who === 'friend' && rest ? 'Will you ask about:' : "Ask about something you couldn't check for yourself:"}</p>
+       <div class="stack">${asks.map((a, i) => `<button class="btn" data-ask="${i}">${SC.foods[a.fid].short}: ${a.q.text}${costTag(askCost(who, S.foods[a.fid], a.ans))}</button>`).join('')}</div>`;
+  else if (who !== 'company' && !blockNote) h += `<p class="muted">${Object.keys(SC.foods).some(id => S.visits[id]) ? "You've asked about everything you've seen so far." : "You haven't looked at any of the food yet, so there's nothing to ask about."}</p>`;
+  if (blockNote) h += `<p class="muted">${blockNote}</p>`;
   h += `<div class="row"><button class="btn" data-chat>JUST CHAT</button><button class="btn ghost" data-close>WALK AWAY</button></div>`;
   D.innerHTML = h; focusFirst();
 }
 
 function personClick(b) {
-  const who = dlg.who, pp = SC.people, i = SC.stars - 1;
-  const viaFriend = who === 'friend', answerer = viaFriend ? 'host' : who;   // a friend asks the server for you
+  const who = dlg.who, pp = SC.people, i = SC.stars - 1, bud = SC.buddy;
   if (b.hasAttribute('data-chat')) {
-    const line = who === 'host' ? pick(pp.hostLines[i]) : pick(SC.npc.quips);
+    let line;
+    if (who === 'guest' && pp.kindGuest && !S.kindGuest && Math.random() < pp.kindChance) { line = pick(pp.kindGuest); S.kindGuest = true; }   // rare: a guest who gets it
+    else line = who === 'host' ? pick(pp.hostLines[i]) : who === 'guest' ? pick(SC.npc.quips) : pick(bud.quips);
     const lp = Array.isArray(line.dP) ? ri(line.dP) : (line.dP || 0);
     const d = act(0, -lp); if (!d) return;
     dlg.note = `${line.t} ${d.dP ? `Happy ${sign(d.dP)}` : lp > 0 ? 'Happy is already full' : ''}`;
     renderPerson(); return;
   }
   if (b.dataset.ask == null) return;
-  const { fid, q } = dlg.asks[+b.dataset.ask], f = S.foods[fid], F = SC.foods[fid];
-  const by = viaFriend ? `${SC.npc.name} asks for you. ` : '';
+  const { fid, q, ans:answerer } = dlg.asks[+b.dataset.ask], f = S.foods[fid], F = SC.foods[fid];
+  const viaFriend = who === 'friend' && answerer !== 'buddy';   // a friend asks the server/host/a guest for you
+  const by = viaFriend ? `${bud.name} asks for you. ` : '';
+  const whoName = answerer === 'host' ? (pp.hostWho || 'the host') : answerer === 'buddy' ? SC.plateMaker : 'a guest';
   f.visited = true;
-  // Do they even try to help? (A friend always gets the server to at least try.)
-  const helpP = viaFriend ? Math.max(pp.helps.host[i], 0.95) : pp.helps[answerer][i];
+  // Do they even try to help? Whoever made your plate always answers; a friend gets people to try harder.
+  const helpP = answerer === 'buddy' ? 1
+              : viaFriend ? (answerer === 'host' ? Math.max(pp.helps.host[i], 0.95) : Math.min(0.95, pp.helps.guest[i] + 0.2))
+              : pp.helps[answerer][i];
   if (Math.random() >= helpP) {
     const line = answerer === 'host' ? pick(pp.unhelpHost) : pick(SC.npc.quips);
     const d = act(-5, viaFriend ? 0 : 4); if (!d) return;
@@ -1039,16 +1218,18 @@ function personClick(b) {
   // They help, and they pick the answer: usually the truth, more often when they're more trustworthy.
   const truthKey = f.truth[q.id], good = q.truths[0].key;
   let say = truthKey;
-  const acc = (answerer === 'host' && SC.accOverride) || pp.accurate[answerer][i];
+  const acc = answerer === 'buddy' ? SC.plateAcc
+            : answerer === 'host' ? Math.min(0.98, pp.accurate.host[i] + (SC.serverAccBonus || 0))
+            : pp.accurate[answerer][i];
   if (Math.random() >= acc) say = truthKey === good ? 'u' : (Math.random() < 0.7 ? good : 'u');
   const rep = q.reports[say];
   const dc = rep.c + (who === 'host' ? ri(pp.hostBonus[i]) : 0);
-  const d = act(-5, ri(askCost(who, f))); if (!d) return;
+  const d = act(-5, ri(askCost(who, f, answerer))); if (!d) return;
   f.C = clamp(f.C + dc); f.asks++; S.asked++;
   if (f.status !== 'ate') f.Cat = f.C;
-  const label = who === 'guest' ? 'Guest' : (pp.hostShort || 'Host');
+  const label = answerer === 'guest' ? 'Guest' : answerer === 'buddy' ? cap(SC.plateMaker) : (pp.hostShort || 'Host');
   f.ans[q.id] = { key:say, label:`${label}: ${rep.say}` };
-  f.reports.push({ lead: viaFriend ? `${SC.npc.name} asked your server for you:` : `You asked ${who === 'host' ? (pp.hostWho || 'the host') : 'a guest'}:`,
+  f.reports.push({ lead: viaFriend ? `${bud.name} asked ${whoName} for you:` : `You asked ${whoName}:`,
                    q:q.text, said:rep.say, unsure: say === 'u', honest: say === truthKey,
                    fact: val(q.truths.find(t => t.key === truthKey).fact) });
   let extra = '';
@@ -1064,6 +1245,15 @@ function personClick(b) {
   }
   dlg.note = `${by}${F.short}: ${rep.say} Certainty ${sign(dc)} · ${deltaNote(d)}${extra}`;
   renderPerson();
+}
+
+/* Party: where to go to ask about this food. Only whoever made your plate can answer for it. */
+function partyFindMsg(fid) {
+  if (fid === 'setaside') return SC.plateBy === 'buddy' ? `Only whoever made your plate can tell you about it. That's ${SC.plateMaker}.`
+    : SC.hostHere ? 'The host made your plate. Go find them.' : 'The host made your plate, and the host is nowhere to be found.';
+  const help = SC.buddy && SC.buddy.helper ? ` Or have ${SC.buddy.name === 'Marcus' ? 'Marcus' : SC.buddy.name.toLowerCase()} ask around for you.` : '';
+  return (SC.hostHere ? 'You go looking for someone who knows. The host or a guest might.'
+                      : "You go looking for someone who knows. The host is nowhere to be found, so it'll have to be a guest.") + help;
 }
 
 /* The restaurant menu: pick which dish to look at. */
@@ -1111,10 +1301,8 @@ D.addEventListener('click', e => {
   const F = SC.foods[dlg.id], f = S.foods[dlg.id];
   if (b.hasAttribute('data-look')) { dlg.stage = 'look'; dlg.note = ''; renderFood(); return; }
   if (b.hasAttribute('data-find')) {
-    f.Cat = f.C; f.status = 'walked'; f.how = 'find'; closeDialog();
-    flash(SC.people.findMsg ? val(SC.people.findMsg)
-        : SC.hostHere ? 'You go looking for someone who knows. The host or a guest might.'
-        : "You go looking for someone who knows. The host is nowhere to be found, so it'll have to be a guest.", 4200);
+    f.Cat = f.C; f.status = 'walked'; f.how = 'find'; const fid = dlg.id; closeDialog();
+    flash(SC.people.findMsg ? val(SC.people.findMsg) : partyFindMsg(fid), 4200);
     return;
   }
   if (b.hasAttribute('data-nope')) {
@@ -1404,13 +1592,14 @@ function draw() {
       sprite(x, y, PAL_HOST, bob);
       px(x + 4, y - 4 + bob, 2, 1, '#ffcc3d'); px(x + 3, y - 3 + bob, 4, 1, '#ff6ec7'); px(x + 2, y - 2 + bob, 6, 1, '#ff6ec7'); px(x + 2, y - 1 + bob, 6, 1, '#4dc3ff');
     } else {
-      const pal = PALS[SC.npc.pals[i % SC.npc.pals.length]];
+      const who = g.kind === 'buddy' ? SC.buddy : SC.npc;
+      const pal = PALS[who.pals[g.n % who.pals.length]];
       sprite(x, y, pal, bob);
       if (pal.beard) {   // jawline beard, mouth left showing
         px(x + 3, y + 4 + bob, 1, 1, pal.beard); px(x + 6, y + 4 + bob, 1, 1, pal.beard);
         px(x + 3, y + 5 + bob, 4, 1, pal.beard); px(x + 4, y + 6 + bob, 2, 1, pal.beard);
       }
-      if (SC.npc.badge === 'heart') {   // bestie: a little heart floating overhead
+      if (who.badge === 'heart') {   // bestie: a little heart floating overhead
         const hy = y - 6 + bob;
         px(x + 2, hy, 2, 1, '#ff6ec7'); px(x + 6, hy, 2, 1, '#ff6ec7');
         px(x + 1, hy + 1, 8, 2, '#ff6ec7'); px(x + 2, hy + 3, 6, 1, '#ff6ec7'); px(x + 3, hy + 4, 4, 1, '#ff6ec7'); px(x + 4, hy + 5, 2, 1, '#ff6ec7');
@@ -1424,7 +1613,7 @@ function draw() {
 
   if (target && !dlg && (reduce || (frame >> 4) & 1)) {
     let x0, y0, w, h;
-    if (target.kind === 'npc' || target.kind === 'host') { x0 = target.x * 16; y0 = target.y * 16; w = h = 16; }
+    if (target.kind === 'npc' || target.kind === 'host' || target.kind === 'buddy') { x0 = target.x * 16; y0 = target.y * 16; w = h = 16; }
     else { const r = rects[target.ch]; x0 = r.x0 * 16; y0 = r.y0 * 16; w = (r.x1 - r.x0 + 1) * 16; h = (r.y1 - r.y0 + 1) * 16; }
     ctx.strokeStyle = '#ffcc3d'; ctx.lineWidth = 1; ctx.strokeRect(x0 + .5, y0 + .5, w - 1, h - 1);
   }
@@ -1441,7 +1630,7 @@ function renderState() {
   const visits = Object.entries(S.visits).map(([k, n]) => `  ${k.padEnd(w)}  ${n}`).join('\n');
   const foods = Object.entries(S.foods).map(([id, f]) =>
     `  ${id}: C ${f.C}, A ${f.A}, status ${f.status || '-'}, asks ${f.asks}, truth ${JSON.stringify(f.truth)}`).join('\n');
-  const sc = { stars:SC.stars, hostHere:SC.hostHere, truthBoost:SC.truthBoost, accOverride:SC.accOverride, surprise:SC.surprise, pleasant:SC.pleasant };
+  const sc = { stars:SC.stars, hostHere:SC.hostHere, company:SC.cstars, plateBy:SC.plateBy, truthBoost:SC.truthBoost, serverAccBonus:SC.serverAccBonus, surprise:SC.surprise, pleasant:SC.pleasant, kindGuest:!!S.kindGuest };
   panel.textContent =
 `setup    ${JSON.stringify(S.setup)}
 scenario ${JSON.stringify(sc)}
