@@ -127,7 +127,7 @@ canvas{width:100%;height:auto;aspect-ratio:4/3;image-rendering:pixelated;image-r
       <dl class="rules">
         <dt>FULLNESS</dt><dd>0 to 100. Starts partway down, depending on where you are. Drops with every question you ask and everything you walk up to. Eating fills it back up.</dd>
         <dt>HAPPY</dt><dd>0 to 100. Starts mostly up, depending on where you are. Drops as you get hungrier, when you ask follow-up questions (unless you're asking someone who gets it), and when people have opinions about your diet. Talking to people who get it brings it back up.</dd>
-        <dt>CERTAINTY</dt><dd>0 to 100. How sure you are that a food is safe. Each food starts somewhere different, and every answer moves it. Answer the way it really goes for you.</dd>
+        <dt>RISK (YOUR GUESS)</dt><dd>Your best guess at the chance a food glutens you, as a range. It starts wide and narrows as you look and ask, but it never hits zero. People's answers move your guess, whether or not they're true. Answer the way it really goes for you.</dd>
         <dt>RISK</dt><dd>0 to 100%. The real chance a food makes you sick. It stays hidden until the end. When you eat, the game rolls against it.</dd>
       </dl>
     </div>
@@ -187,6 +187,21 @@ const sign = n => (n > 0 ? '+' : n < 0 ? '−' : '±') + Math.abs(n);
 const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 const has = (ans, q, key) => ans[q] && ans[q].key === key;
 
+/* RISK. Every food has a hidden actual risk (A: the chance it glutens you) and your guess at it:
+   a center (G) and a width that comes from how sure you are (C, kept behind the scenes).
+   Answers move G toward what you were told; only the truth moves A. Nothing is ever zero risk. */
+const RISK_FLOOR = 2;
+const clampA = v => Math.max(RISK_FLOOR, Math.min(100, Math.round(v)));
+const mean = r => r ? (r[0] + r[1]) / 2 : 0;
+const widthOf = C => 6 + (100 - C) * 0.3;            // how far either side of G your guess spreads: C 100 → ±6, C 40 → ±24
+function guess(f) {
+  const w = widthOf(f.C), lo = Math.max(RISK_FLOOR, Math.round(f.G - w));
+  return [lo, Math.min(100, Math.max(lo + 3, Math.round(f.G + w)))];
+}
+const fmtGuess = g => `${g[0]}–${g[1]}%`;
+// Any real answer narrows your guess, good news or bad. "Not sure", "can't tell", or "don't know them" widens it.
+const gain = (key, c) => ['u', 'i', 't4'].includes(key) ? c : Math.abs(c);
+
 /* ====================================================================
    SCENARIO DATA (edit freely)
    Each scenario: map, which map letters are which objects, foods with
@@ -210,7 +225,7 @@ const COMPANY = {
   serverAcc:  [0, 0, 0.05, 0.10, 0.15],         // restaurant: added to your server's honesty (max 98%)
   plateGood:  [0.35, 0.50, 0.65, 0.85, 0.95],   // party, if they made your plate: chance each thing they did was right
   plateAcc:   [0.50, 0.65, 0.80, 0.95, 0.98],   // ...chance they tell you the truth about it
-  plateC:     [30, 40, 50, 60, 70],             // ...its starting certainty
+  plateC:     [30, 40, 50, 60, 70],             // ...how sure you start (narrower risk guess)
   plateA:     [35, 28, 20, 12, 6],              // ...its starting risk (before the roll)
   plateCost:  [3, 2, 1, 0, 0],                  // ...happy cost of asking them again about it
 };
@@ -740,7 +755,7 @@ SCENARIOS.restaurant = {
   },
   foods:{
     gfitem:{
-      name:'MENU ITEM MARKED GF', short:'GF menu item', fill:60, c:0, a:0,
+      name:'MENU ITEM MARKED GF', short:'GF menu item', fill:60, c:0, a:-15,
       blurb: X => ({ gf:'Half the menu has the little GF symbol.', jp:'A few rolls are marked GF. Everything else swims in soy sauce.',
                      mix:"There's a short GF section near the bottom of the menu.",
                      bread:'Two dishes have a GF symbol. The other twenty are pasta.' })[X.cuisine],
@@ -922,15 +937,20 @@ function newGame(id, picks = {}) {
     const F = SC.foods[fid], B = SC.base;
     const rel = B && !F.abs;   // most foods are offsets from the place's base; abs foods use their own numbers
     const C = clamp(rel ? B.C + F.c : F.c);
-    let A = clamp(rel ? B.A + F.a + ri(B.r) : F.a + ri(B ? B.r : [-5,10]));
+    const r = rel ? B.r : B ? B.r : [-5,10];
+    let A = (rel ? B.A : 0) + F.a + ri(r);
+    let G = (rel ? B.A : 0) + F.a + mean(r);   // your guess starts at what you'd expect, before anything's rolled
     // Questions only a person can answer: roll the hidden truth now. It's part of the real risk from the start.
-    const truth = {};
+    // Your guess counts each one at its expected value until someone tells you.
+    const truth = {}, exp = {};
     for (const q of F.qs) if (q.ask) {
       const p0 = q.truths[0].p, pGood = p0 >= 1 ? 1 : Math.min(0.95, Math.max(0.05, p0 + (SC.truthBoost || 0)));   // p 1 = always right (Marcus)
       const t = Math.random() < pGood ? q.truths[0] : q.truths[1];
-      truth[q.id] = t.key; A = clamp(A + t.a);
+      truth[q.id] = t.key; A += t.a;
+      exp[q.id] = pGood * q.truths[0].a + (1 - pGood) * q.truths[1].a; G += exp[q.id];
     }
-    S.foods[fid] = { C, A, A0:A, ans:{}, status:null, Cat:null, truth, reports:[], asks:0 };
+    A = clampA(A);
+    S.foods[fid] = { C, A, A0:A, G, ans:{}, status:null, Cat:null, truth, exp, reports:[], asks:0 };
   }
   S.actions = 0; S.surpriseAt = ri([3, 6]);
   // VISITS: how many times you walked up to each thing in the room. Tracked everywhere; affects nothing (yet).
@@ -939,7 +959,7 @@ function newGame(id, picks = {}) {
   for (const name of [...new Set(inRoom.map(ch => visitKey(SC.obj[ch]))), ...(SC.menu || [])]) S.visits[name] = 0;
   let intro = val(SC.intro);
   if (SC.pleasant) {   // last-minute place turns out to be great
-    for (const f of Object.values(S.foods)) { f.C = clamp(f.C + 15); f.A = clamp(f.A - 10); f.A0 = f.A; }
+    for (const f of Object.values(S.foods)) { f.C = clamp(f.C + 15); f.A = clampA(f.A - 10); f.A0 = f.A; f.G -= 10; }
     S.Hap = clamp(S.Hap + 8);
     intro = 'Pleasant surprise: they have a whole separate gluten-free menu! Happy +8';
   }
@@ -987,7 +1007,7 @@ const tempting = () => { const h = S.foods.house; return S.houseArrived && h && 
 function act(dF, social = 0) {
   const f0 = S.Full, p0 = S.Hap;
   if (tempting()) dF -= 2;   // the free soup is sitting right there, and it smells amazing
-  if (SC.decay) for (const f of Object.values(S.foods)) if (f.status !== 'ate' && f.status !== 'glutened') f.A = clamp(f.A + ri(SC.decay));
+  if (SC.decay) for (const f of Object.values(S.foods)) if (f.status !== 'ate' && f.status !== 'glutened') { f.A = clampA(f.A + ri(SC.decay)); f.G += mean(SC.decay); }
   S.Full = clamp(S.Full + dF);
   if (dF < 0 && S.Full < 40) S.Hap -= 5;   // getting hungry makes you grumpy
   S.Hap = clamp(S.Hap - social);
@@ -1053,8 +1073,11 @@ function openDialog() { flashSticky = false; flashMsg = null; D.hidden = false; 
 function closeDialog() { dlg = null; D.hidden = true; D.innerHTML = ''; $('pad').hidden = false; renderMsg(); }
 function focusFirst() { const b = D.querySelector('button:not([disabled])'); if (b) b.focus({ preventScroll:true }); D.scrollIntoView({ block:'nearest' }); }
 
-function certMeter(c) {
-  return `<div class="cert"><span class="lbl">CERTAINTY</span><div class="bar"><i style="width:${c}%;background-color:${meterColor(c,false)}"></i></div><span class="num">${c}</span></div>`;
+/* Your guess at the risk, drawn as a range on a 0–100% bar. Higher is worse. */
+function riskMeter(f) {
+  const [lo, hi] = guess(f), mid = (lo + hi) / 2;
+  const col = mid >= 35 ? 'var(--bad)' : mid >= 15 ? 'var(--warn)' : 'var(--good)';
+  return `<div class="cert"><span class="lbl">RISK</span><div class="bar" style="position:relative"><i style="position:absolute;top:0;left:${lo}%;width:${hi - lo}%;background-color:${col}"></i></div><span class="num">about ${lo}–${hi}%</span></div>`;
 }
 
 function interact() {
@@ -1104,7 +1127,7 @@ function openFood(k) {
 
 function renderFood() {
   const F = SC.foods[dlg.id], f = S.foods[dlg.id];
-  let h = `<h2>${F.name}</h2><p class="blurb">${val(F.blurb)}</p>${certMeter(f.C)}<p class="note">${dlg.note || ''}</p>`;
+  let h = `<h2>${F.name}</h2><p class="blurb">${val(F.blurb)}</p>${riskMeter(f)}<p class="note">${dlg.note || ''}</p>`;
   if (dlg.stage === 'first') {
     h += `<p>Gut check before you start asking around?</p>
       <div class="row">${val(F.trustEat) ? `<button class="btn go" data-trust>${val(F.trustEat).label}</button>` : ''}<button class="btn" data-look>INVESTIGATE</button><button class="btn stop" data-nope>THAT'S A NO FROM ME, DOG</button></div>`;
@@ -1225,8 +1248,17 @@ function personClick(b) {
   const rep = q.reports[say];
   const dc = rep.c + (who === 'host' ? ri(pp.hostBonus[i]) : 0);
   const d = act(-5, ri(askCost(who, f, answerer))); if (!d) return;
-  f.C = clamp(f.C + dc); f.asks++; S.asked++;
-  if (f.status !== 'ate') f.Cat = f.C;
+  const g0 = guess(f);
+  f.C = clamp(f.C + (say === 'u' ? dc : Math.abs(rep.c) + (dc - rep.c))); f.asks++; S.asked++;
+  // Your guess moves to what they told you. "Not sure" leaves it where it was.
+  if (say !== 'u') f.G += q.truths.find(t => t.key === say).a - f.exp[q.id];
+  // When your server reassures you, they say they'll flag your order. You count on it, but it only helps if they told you the truth.
+  let flagged = '';
+  if (SC.id === 'restaurant' && answerer === 'host' && say === good && !q.removes) {
+    f.G -= 5; if (say === truthKey) f.A = clampA(f.A - 5);
+    flagged = ' They say they\'ll flag it for the kitchen.';
+  }
+  if (f.status !== 'ate') f.Cat = guess(f);
   const label = answerer === 'guest' ? 'Guest' : answerer === 'buddy' ? cap(SC.plateMaker) : (pp.hostShort || 'Host');
   f.ans[q.id] = { key:say, label:`${label}: ${rep.say}` };
   f.reports.push({ lead: viaFriend ? `${bud.name} asked ${whoName} for you:` : `You asked ${whoName}:`,
@@ -1240,10 +1272,10 @@ function personClick(b) {
   if (q.removes && say !== good) { f.removed = true; f.status = 'walked'; f.how = 'removed'; extra += ' They take it back to the kitchen.'; }
   if (rep.care) {   // the server catches it and takes care of you
     S.Hap = clamp(S.Hap + 6); hud();
-    for (const [id2, g] of Object.entries(S.foods)) if (id2 !== fid && g.status !== 'ate') { g.C = clamp(g.C + 5); if (g.status) g.Cat = g.C; }
-    extra += ' Happy +6. Now the whole staff knows, and everything else feels a little safer (certainty +5).';
+    for (const [id2, g] of Object.entries(S.foods)) if (id2 !== fid && g.status !== 'ate') { g.C = clamp(g.C + 5); g.A = clampA(g.A - 5); g.G -= 5; if (g.status) g.Cat = guess(g); }
+    extra += ' Happy +6. Now the whole staff knows, and everything else gets a little safer (risk −5).';
   }
-  dlg.note = `${by}${F.short}: ${rep.say} Certainty ${sign(dc)} · ${deltaNote(d)}${extra}`;
+  dlg.note = `${by}${F.short}: ${rep.say}${flagged} Risk guess ${fmtGuess(g0)} → ${fmtGuess(guess(f))} · ${deltaNote(d)}${extra}`;
   renderPerson();
 }
 
@@ -1301,12 +1333,12 @@ D.addEventListener('click', e => {
   const F = SC.foods[dlg.id], f = S.foods[dlg.id];
   if (b.hasAttribute('data-look')) { dlg.stage = 'look'; dlg.note = ''; renderFood(); return; }
   if (b.hasAttribute('data-find')) {
-    f.Cat = f.C; f.status = 'walked'; f.how = 'find'; const fid = dlg.id; closeDialog();
+    f.Cat = guess(f); f.status = 'walked'; f.how = 'find'; const fid = dlg.id; closeDialog();
     flash(SC.people.findMsg ? val(SC.people.findMsg) : partyFindMsg(fid), 4200);
     return;
   }
   if (b.hasAttribute('data-nope')) {
-    f.Cat = f.C; f.status = 'walked'; f.how = 'walk'; closeDialog();
+    f.Cat = guess(f); f.status = 'walked'; f.how = 'walk'; closeDialog();
     flash('Nope. You keep walking. (You can come back if you get desperate.)'); return;
   }
   if (b.dataset.q) { dlg.sub = b.dataset.q; dlg.note = ''; renderFood(); return; }
@@ -1314,20 +1346,22 @@ D.addEventListener('click', e => {
   if (b.dataset.opt != null) {
     const q = F.qs.find(q => q.id === dlg.sub), o = qOpts(q)[+b.dataset.opt];
     const d = act(-5, qCost(f, q)); if (!d) return;
-    f.C = clamp(f.C + o.c);
-    f.A = clamp(f.A + o.a + ri(o.r || [0,0]));
+    const g0 = guess(f);
+    f.C = clamp(f.C + gain(o.key, o.c));
+    f.A = clampA(f.A + o.a + ri(o.r || [0,0]));
+    f.G += o.a + mean(o.r);   // you saw it yourself, so your guess moves the way the real risk does (on average)
     f.ans[q.id] = { key:o.key, label:o.label }; S.asked++;
-    dlg.note = `Certainty ${sign(o.c)} · ${deltaNote(d)}`; dlg.sub = null; renderFood(); return;
+    dlg.note = `Risk guess ${fmtGuess(g0)} → ${fmtGuess(guess(f))} · ${deltaNote(d)}`; dlg.sub = null; renderFood(); return;
   }
   if (b.hasAttribute('data-trust')) f.C = clamp(f.C + val(F.trustEat).c);
   if (b.hasAttribute('data-eat') || b.hasAttribute('data-trust')) {
-    f.Cat = f.C;
+    f.Cat = guess(f);
     if (Math.random() * 100 < f.A) { f.status = 'glutened'; const gid = dlg.id; closeDialog(); end('glutened', gid); return; }
     f.status = 'ate'; S.Full = clamp(S.Full + F.fill); hud(); closeDialog();
     flash(`You eat. Fullness +${F.fill}. So far, so good.`, 3200, true); return;
   }
   if (b.hasAttribute('data-walk')) {
-    f.Cat = f.C; f.status = 'walked'; f.how = 'walk'; closeDialog();
+    f.Cat = guess(f); f.status = 'walked'; f.how = 'walk'; closeDialog();
     const d = act(-3); if (!d) return;
     flash(`You walk away. Still hungry. You can come back if you change your mind. ${deltaNote(d)}`, 4200);
   }
@@ -1339,7 +1373,7 @@ function end(kind, culprit) {
   closeDialog();
   const cf = culprit ? S.foods[culprit] : Object.values(S.foods).find(f => f.status === 'glutened');
   const E = {
-    glutened:{ t:'GLUTENED', c:'var(--bad)', l: cf && cf.Cat >= 70 ? "You were pretty sure. That's the part that stings." : 'You were hungry enough to take the chance.' },
+    glutened:{ t:'GLUTENED', c:'var(--bad)', l: cf && cf.Cat && cf.Cat[1] <= 25 ? "You were pretty sure. That's the part that stings." : 'You were hungry enough to take the chance.' },
     hangry:{ t:'HANGRY', c:'var(--warn)', l:'Nothing made you sick, because nothing made it to your mouth. You ran out of time figuring it out.' },
     grumpy:{ t:'MAX GRUMPY', c:'var(--warn)', l:"Nothing you ate made you sick. You also barely ate, and you're done with everyone." },
     thread:{ t:'HANGING BY A THREAD', c:'var(--accent)', l:'You made it through. Hungry and a little frayed, but you made it.' },
@@ -1356,20 +1390,21 @@ function end(kind, culprit) {
     const secret = matches.length > 1 ? val(pick(matches.slice(0, -1)).text)
                  : "Nothing you asked about was the problem. The risk was in what nobody could tell you.";
     let did, line;
-    if (f.status === 'glutened') { did = `You ate it at certainty ${f.Cat}.`; line = `<p class="secret"><em>What got you:</em> ${secret}</p>`; }
+    const gs = fmtGuess(f.Cat || guess(f));
+    if (f.status === 'glutened') { did = `You ate it thinking the risk was about ${gs}. It was ${f.A}%.`; line = `<p class="secret"><em>What got you:</em> ${secret}</p>`; }
     else if (f.status === 'ate') {
-      did = `You ate it at certainty ${f.Cat}.`;
+      did = `You ate it thinking the risk was about ${gs}. It was ${f.A}%.`;
       line = f.A >= 15 ? `<p class="secret"><em>Close call:</em> ${secret}</p>`
                        : `<p class="secret"><em>What actually happened:</em> ${val(matches[matches.length - 1].text)}</p>`;
     }
     else {
-      did = f.how === 'removed' ? `Your server took it back to the kitchen. Certainty ended at ${f.C}.`
-          : f.asks && (f.how === 'find' || !f.status) ? `You asked around but never ate it. Certainty ended at ${f.C}.`
-          : f.status === 'walked' ? `You walked away at certainty ${f.Cat}.` : `You were still deciding, at certainty ${f.C}.`;
+      did = f.how === 'removed' ? `Your server took it back to the kitchen. You'd guessed about ${gs}. It was ${f.A}%.`
+          : f.asks && (f.how === 'find' || !f.status) ? `You asked around but never ate it. You'd guessed about ${gs}. It was ${f.A}%.`
+          : f.status === 'walked' ? `You walked away guessing about ${gs}. It was ${f.A}%.` : `You were still deciding, guessing about ${gs}. It was ${f.A}%.`;
       line = f.A >= 25 ? `<p class="secret"><em>Good call:</em> ${secret}</p>` : `<p class="secret"><em>It was probably fine.</em> You had no way to know that.</p>`;
     }
     return `<div class="card"><h3>${F.name}</h3><p>${did}</p>
-      <div class="pair"><span>Certainty<b>${f.Cat ?? f.C}</b></span><span>Actual risk<b style="color:${f.A >= 25 ? 'var(--bad)' : f.A >= 12 ? 'var(--warn)' : 'var(--good)'}">${f.A}%</b></span><span>Questions asked<b>${Object.keys(f.ans).length}</b></span></div>
+      <div class="pair"><span>Your guess<b>${gs}</b></span><span>Actual risk<b style="color:${f.A >= 25 ? 'var(--bad)' : f.A >= 12 ? 'var(--warn)' : 'var(--good)'}">${f.A}%</b></span><span>Questions asked<b>${Object.keys(f.ans).length}</b></span></div>
       ${SC.decay && f.A > f.A0 ? `<p class="muted">Risk when you walked in: ${f.A0}%. It climbed to ${f.A}% while it sat out.</p>` : ''}
       ${(f.reports || []).map(r => `<p class="told">${r.lead || `You asked ${r.who}:`} ${r.q} ${r.unsure ? 'They weren\'t sure.' : `They said ${r.said}`}
         ${r.honest ? '<b class="ok">That was true.</b>' : `<b class="lie">Actually: ${r.fact}</b>`}</p>`).join('')}
@@ -1629,7 +1664,7 @@ function renderState() {
   const w = Math.max(...Object.keys(S.visits).map(k => k.length), 5);
   const visits = Object.entries(S.visits).map(([k, n]) => `  ${k.padEnd(w)}  ${n}`).join('\n');
   const foods = Object.entries(S.foods).map(([id, f]) =>
-    `  ${id}: C ${f.C}, A ${f.A}, status ${f.status || '-'}, asks ${f.asks}, truth ${JSON.stringify(f.truth)}`).join('\n');
+    `  ${id}: A ${f.A}, guess ${fmtGuess(guess(f))} (G ${Math.round(f.G)}, C ${f.C}), status ${f.status || '-'}, asks ${f.asks}, truth ${JSON.stringify(f.truth)}`).join('\n');
   const sc = { stars:SC.stars, hostHere:SC.hostHere, company:SC.cstars, plateBy:SC.plateBy, truthBoost:SC.truthBoost, serverAccBonus:SC.serverAccBonus, surprise:SC.surprise, pleasant:SC.pleasant, kindGuest:!!S.kindGuest };
   panel.textContent =
 `setup    ${JSON.stringify(S.setup)}
