@@ -1,0 +1,1659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Safe to Eat?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap">
+<style>
+/* Layout: one handheld-console column: HUD, game screen, message strip, then pad or dialog. Single deliberate night palette. */
+:root{
+  --bg:#14112a; --panel:#221d45; --panel2:#2c2658; --edge:#0a0816; --ink:#f4eedc; --muted:#9a93c4;
+  --accent:#ffcc3d; --good:#5fd068; --warn:#ff8a3d; --bad:#ff4d6d;
+  --display:'Press Start 2P', ui-monospace, Menlo, monospace;
+  --body:'VT323', ui-monospace, Menlo, monospace;
+  color-scheme:dark;
+}
+[hidden]{display:none!important}
+html,body{background:var(--bg);color:var(--ink)}
+body{font-family:var(--body);font-size:22px;line-height:1.15}
+.wrap{max-width:600px;margin:0 auto;padding-block:16px 32px;padding-inline:16px;display:flex;flex-direction:column;gap:14px}
+h1,h2,h3,.lbl,.btn,.tag,.grp{font-family:var(--display);font-weight:400}
+h1{font-size:clamp(20px,6vw,30px);line-height:1.3;margin:0;color:var(--accent);text-shadow:4px 4px 0 var(--edge);text-wrap:balance}
+h2{font-size:13px;line-height:1.5;margin:0;color:var(--accent);text-wrap:balance}
+p{margin:0}
+.muted{color:var(--muted)}
+.box{background:var(--panel);border:4px solid var(--edge);box-shadow:inset -4px -4px 0 rgba(0,0,0,.3),inset 4px 4px 0 rgba(255,255,255,.06);padding:16px;display:flex;flex-direction:column;gap:12px}
+.btn{display:block;width:100%;text-align:left;font-size:11px;line-height:1.6;color:var(--ink);background:var(--panel2);border:3px solid var(--edge);box-shadow:0 4px 0 var(--edge);padding:10px 12px;cursor:pointer}
+.btn:hover,.btn:focus-visible{background:var(--accent);color:var(--edge);outline:none}
+.btn:active{transform:translateY(2px);box-shadow:0 2px 0 var(--edge)}
+.btn:disabled{opacity:.45;cursor:not-allowed;background:var(--panel2);color:var(--muted);transform:none;box-shadow:0 4px 0 var(--edge)}
+.btn.go{background:var(--good);color:var(--edge)}
+.btn.stop{background:var(--bad);color:var(--edge)}
+.btn.go:hover,.btn.stop:hover,.btn.go:focus-visible,.btn.stop:focus-visible{background:var(--accent)}
+.btn.ghost{background:transparent;box-shadow:none;border-color:var(--muted);color:var(--muted)}
+.tag{display:inline-block;font-size:8px;padding:3px 5px;margin-left:6px;background:var(--edge);color:var(--warn);vertical-align:middle}
+.tag.soon{color:var(--muted)}
+.grp{font-size:11px;line-height:1.6;color:var(--ink);padding:4px 0}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row>.btn{flex:1 1 140px;text-align:center}
+.topbar{display:flex;justify-content:flex-start}
+.topbar .btn{width:auto;font-size:9px;padding:6px 10px}
+.stack{display:flex;flex-direction:column;gap:10px}
+.sub{padding-left:22px;display:flex;flex-direction:column;gap:8px}
+.rules{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:20px}
+.rules dt{font-family:var(--display);font-size:9px;color:var(--accent);padding-top:5px}
+.rules dd{margin:0}
+
+/* HUD */
+.hud{display:grid;grid-template-columns:auto 1fr auto;gap:8px 10px;align-items:center}
+.meter,.snk{display:contents}
+.lbl{font-size:9px;color:var(--muted);letter-spacing:.05em;white-space:nowrap}
+.bar{flex:1;height:14px;background:var(--edge);border:2px solid var(--edge);min-width:60px}
+.bar i{display:block;height:100%;width:0;background:var(--good);background-image:repeating-linear-gradient(90deg,transparent 0 6px,rgba(0,0,0,.35) 6px 8px);transition:width .25s steps(5)}
+.num{font-family:var(--display);font-size:11px;width:3ch;text-align:right;font-variant-numeric:tabular-nums}
+.pips{display:flex;gap:4px;align-items:center;font-size:19px;color:var(--muted)}
+#sNum{width:auto;white-space:nowrap}
+.pips i{width:10px;height:12px;background:var(--accent);border:2px solid var(--edge)}
+.pips i.gone{background:var(--edge)}
+
+/* Screen */
+.screen{position:relative;border:4px solid var(--edge);background:#000;line-height:0}
+canvas{width:100%;height:auto;aspect-ratio:4/3;image-rendering:pixelated;image-rendering:crisp-edges;display:block}
+.msg{min-height:3.4em;background:var(--edge);color:var(--ink);padding:10px 14px;font-size:22px}
+.msg b{color:var(--accent);font-weight:400}
+
+/* Pad */
+.pad{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.dpad{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,52px);gap:4px;touch-action:none}
+.dpad button,.abtn{font-family:var(--display);color:var(--ink);background:var(--panel2);border:3px solid var(--edge);box-shadow:0 4px 0 var(--edge);cursor:pointer;font-size:14px;touch-action:none;user-select:none;-webkit-user-select:none}
+.dpad button:active,.abtn:active{transform:translateY(2px);box-shadow:0 2px 0 var(--edge)}
+.dpad button:focus-visible,.abtn:focus-visible{outline:3px solid var(--accent)}
+.abtn{width:76px;height:76px;border-radius:50%;background:var(--bad);color:var(--edge);font-size:18px}
+.keys{font-size:19px;color:var(--muted);max-width:22ch}
+
+/* Dialog */
+.blurb{color:var(--muted)}
+.cert{display:flex;align-items:center;gap:10px}
+.cert .num{font-size:14px;width:auto}
+.note{color:var(--accent);min-height:1.15em}
+.ask{font-size:24px}
+.answered{display:flex;justify-content:space-between;gap:12px;padding:8px 12px;border:3px dashed var(--panel2);color:var(--muted)}
+.answered span{min-width:0}
+.answered b{font-weight:400;color:var(--ink);text-align:right;max-width:60%}
+.answered.need b{color:var(--accent)}
+.told{border-left:4px solid var(--muted);padding-left:10px;color:var(--muted)}
+.told .ok{color:var(--good);font-weight:400}
+.told .lie{color:var(--warn);font-weight:400}
+
+/* End */
+.big{font-family:var(--display);font-size:clamp(20px,7vw,34px);line-height:1.3;text-shadow:4px 4px 0 var(--edge);text-wrap:balance}
+.stats{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:20px}
+.stats b{font-family:var(--display);font-size:11px;font-weight:400;color:var(--accent);margin-left:6px}
+.card{border:3px solid var(--edge);background:var(--panel2);padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.card h3{font-size:10px;margin:0;line-height:1.6;color:var(--ink)}
+.pair{display:flex;gap:16px;flex-wrap:wrap}
+.pair span b{font-family:var(--display);font-size:11px;font-weight:400;margin-left:4px}
+.secret{border-left:4px solid var(--accent);padding-left:10px}
+.secret em{font-style:normal;color:var(--accent)}
+.skipped{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:4px;color:var(--muted);list-style:square}
+.skipped li::marker{color:var(--accent)}
+/* Hidden state panel (press ` or add #debug to the URL) */
+.state{background:var(--edge);border:3px dashed var(--muted);padding:12px;font-family:ui-monospace,Menlo,monospace;font-size:12px;line-height:1.45;color:var(--ink);overflow-x:auto;white-space:pre;margin:0}
+.statebtn{align-self:flex-end;width:auto;font-size:8px;padding:4px 8px}
+@media (prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+  <!-- TITLE -->
+  <section id="title" class="stack">
+    <h1>SAFE TO EAT?</h1>
+    <p class="muted">A game about everything you have to figure out before one bite.</p>
+    <div class="box">
+      <h2>WHERE ARE YOU?</h2>
+      <div class="stack">
+        <button class="btn" id="pickHome">HOME &#9654;</button>
+        <button class="btn" id="pickRest">RESTAURANT &#9654;</button>
+        <button class="btn" id="pickParty">PARTY &#9654;</button>
+      </div>
+    </div>
+    <div class="box">
+      <h2>HOW IT WORKS</h2>
+      <dl class="rules">
+        <dt>FULLNESS</dt><dd>0 to 100. Starts partway down, depending on where you are. Drops with every question you ask and everything you walk up to. Eating fills it back up.</dd>
+        <dt>HAPPY</dt><dd>0 to 100. Starts mostly up, depending on where you are. Drops as you get hungrier, when you ask follow-up questions (unless you're asking someone who gets it), and when people have opinions about your diet. Talking to people who get it brings it back up.</dd>
+        <dt>CERTAINTY</dt><dd>0 to 100. How sure you are that a food is safe. Each food starts somewhere different, and every answer moves it. Answer the way it really goes for you.</dd>
+        <dt>RISK</dt><dd>0 to 100%. The real chance a food makes you sick. It stays hidden until the end. When you eat, the game rolls against it.</dd>
+      </dl>
+    </div>
+    <div class="box">
+      <h2>HOW IT ENDS</h2>
+      <dl class="rules">
+        <dt>GLUTENED</dt><dd>You ate something that made you sick.</dd>
+        <dt>HANGRY</dt><dd>Fullness hit 0.</dd>
+        <dt>MAX GRUMPY</dt><dd>Happy hit 0.</dd>
+        <dt>SAFE</dt><dd>You left with fullness and happy both at 60 or above.</dd>
+        <dt>HANGING BY A THREAD</dt><dd>You left any other way.</dd>
+      </dl>
+    </div>
+  </section>
+
+  <!-- SETUP QUESTIONS (filled per scenario) -->
+  <section id="setup" class="stack" hidden>
+    <div class="box" id="setupBox"></div>
+  </section>
+
+  <!-- PLAY -->
+  <section id="play" class="stack" hidden>
+    <div class="topbar"><button class="btn ghost" id="quit">&#9664; MENU</button></div>
+    <div class="hud">
+      <div class="meter"><span class="lbl">FULLNESS</span><div class="bar"><i id="fBar"></i></div><span class="num" id="fNum">0</span></div>
+      <div class="meter"><span class="lbl">HAPPY</span><div class="bar"><i id="pBar"></i></div><span class="num" id="pNum">0</span></div>
+      <div class="snk"><span class="lbl">SNACKS</span><div class="pips" id="pips"></div><span class="num" id="sNum"></span></div>
+    </div>
+    <div class="screen"><canvas id="cv" width="192" height="144" aria-label="Game room"></canvas></div>
+    <div class="msg" id="msg" aria-live="polite"></div>
+    <div class="pad" id="pad">
+      <div class="dpad" aria-label="Move">
+        <span></span><button data-dir="up" aria-label="Up">&#9650;</button><span></span>
+        <button data-dir="left" aria-label="Left">&#9664;</button><span></span><button data-dir="right" aria-label="Right">&#9654;</button>
+        <span></span><button data-dir="down" aria-label="Down">&#9660;</button><span></span>
+      </div>
+      <p class="keys">Arrow keys or WASD to walk. Space or Enter to check things.</p>
+      <button class="abtn" id="aBtn" aria-label="Interact">A</button>
+    </div>
+    <div class="box" id="dialog" hidden></div>
+    <button class="btn ghost statebtn" id="stateBtn" hidden>STATE</button>
+    <pre class="state" id="statePanel" hidden></pre>
+  </section>
+
+  <!-- END -->
+  <section id="end" class="stack" hidden>
+    <div class="box" id="endBox"></div>
+  </section>
+</div>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const clamp = (v, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, Math.round(v)));
+const ri = ([lo, hi]) => lo + Math.floor(Math.random() * (hi - lo + 1));
+const sign = n => (n > 0 ? '+' : n < 0 ? '−' : '±') + Math.abs(n);
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+const has = (ans, q, key) => ans[q] && ans[q].key === key;
+
+/* ====================================================================
+   SCENARIO DATA (edit freely)
+   Each scenario: map, which map letters are which objects, foods with
+   questions + secrets, the person/people in the room, snacks, end text.
+   ==================================================================== */
+const TIERS = [
+  { key:'t1', label:'Gets it completely', c:15, a:-10, r:[-8,3] },
+  { key:'t2', label:'Means well, but…', c:5, a:0, r:[-5,10] },
+  { key:'t3', label:"Thinks it's a preference", c:-15, a:15, r:[0,10] },
+  { key:'t4', label:"Don't know them well enough to say", c:-10, a:5, r:[-5,10] },
+];
+
+const SCENARIOS = {};
+const SNACK_STEP = text => ({ id:'snacks', title:'DID YOU PACK SNACKS?', text, opts:[
+  { label:'NOPE', key:'0', snacks:0 }, { label:'ONE', key:'1', snacks:1 }, { label:'TWO', key:'2', snacks:2 } ] });
+
+/* COMPANY: who you came with, and how much they get it (1–5★). Marcus is always 5★.
+   Used at the party and the restaurant. Lists are indexed by company stars: [1★, 2★, 3★, 4★, 5★]. */
+const COMPANY = {
+  socialMult: [1.5, 1.25, 1, 0.6, 0.34],        // how awkward asking feels in front of them (Marcus: 0, alone: 1)
+  serverAcc:  [0, 0, 0.05, 0.10, 0.15],         // restaurant: added to your server's honesty (max 98%)
+  plateGood:  [0.35, 0.50, 0.65, 0.85, 0.95],   // party, if they made your plate: chance each thing they did was right
+  plateAcc:   [0.50, 0.65, 0.80, 0.95, 0.98],   // ...chance they tell you the truth about it
+  plateC:     [30, 40, 50, 60, 70],             // ...its starting certainty
+  plateA:     [35, 28, 20, 12, 6],              // ...its starting risk (before the roll)
+  plateCost:  [3, 2, 1, 0, 0],                  // ...happy cost of asking them again about it
+};
+const cStars = X => X.who === 'marcus' ? 5 : X.who === 'people' ? +X.company : 0;   // 0 = you came alone
+const HELPER = X => cStars(X) >= 4;   // 4–5★ (and Marcus) ask for you
+const WHO_STEP = soloSoon => ({ id:'who', title:'WHO ARE YOU WITH?', opts:[
+  { label:'Marcus', key:'marcus' },
+  { label:'Friends or coworkers', key:'people' },
+  { label:'Just me', key:'solo', soon:soloSoon } ] });
+const COMPANY_STEP = { id:'company', title:'HOW MUCH DO THEY GET IT?', text:'Rate how much the people you came with get celiac.',
+  when: X => X.who === 'people',
+  opts:[1, 2, 3, 4, 5].map(n => ({ label:'★'.repeat(n), key:String(n) })) };
+const socialFor = X => X.who === 'marcus' ? 0 : cStars(X) ? COMPANY.socialMult[cStars(X) - 1] : 1;
+
+/* ---------------- PARTY ---------------- */
+SCENARIOS.party = {
+  id:'party', startFull:40, startHap:80, qcost:[0],
+  qGuide:['You check what you can see for yourself.', "Looking takes time, not happiness. Anything you can't see, you'll have to ask someone."],
+  decay:[0, 2], // every action, each uneaten food's hidden risk creeps up by 0–2 points
+  backNote:"It's been sitting out longer. More hands, more spoons.",
+  aria:'Party room. You start at the front door.',
+  intro:'You just walked in. Everybody is already eating.',
+  setup:[
+    { id:'host', title:"WHO'S HOSTING?", text:'Rate how much you trust the host with your food.',
+      opts:[1, 2, 3, 4, 5].map(n => ({ label:'★'.repeat(n), key:String(n),
+        mod:{ base:{ C:0, A:0, r:[-5, 10] }, dC:(n - 3) * 8, dA:[16, 8, 0, -8, -18][n - 1], startHap:80 + (n - 3) * 5 } })) },
+    WHO_STEP(false),
+    COMPANY_STEP,
+    { id:'plate', title:'WHO MADE YOUR PLATE?', text:'Someone set a plate aside for you.', when: X => X.who !== 'solo', opts:[
+      { label:'The host', key:'host' },
+      { label:'Marcus. He brought it from home.', key:'buddy', when: X => X.who === 'marcus' },
+      { label:'My friend. They brought it from home.', key:'buddy', when: X => X.who === 'people' } ] },
+    SNACK_STEP("Each one fills you up by 20. They're safe, but eating your own rice cakes while everyone else eats costs a little happiness."),
+  ],
+
+  /* Runs after the setup picks: who you came with, and who made your plate. */
+  prep(sc, X) {
+    const cs = cStars(X);
+    sc.cstars = cs;
+    sc.socialMult = socialFor(X);
+    sc.buddy = companion('party', X);
+    sc.plateBy = X.plate === 'buddy' ? 'buddy' : 'host';   // only whoever made the plate can answer for it
+    if (sc.plateBy === 'buddy') {
+      const m = X.who === 'marcus';
+      sc.plateMaker = m ? 'Marcus' : 'your friend';
+      sc.plateAcc = m ? 1 : COMPANY.plateAcc[cs - 1];
+      sc.foods = { ...sc.foods, setaside: buddyPlate(m, cs) };
+    }
+  },
+
+  /* ASKING PEOPLE. Each list is indexed by host stars: [1★, 2★, 3★, 4★, 5★]. */
+  people:{
+    kindChance: 0.12,   // once per party, chatting with a guest might find you an ally
+    kindGuest:[
+      { t:'"Oh! I have strict dietary stuff too. We can hang out and not eat together, if that makes it less awkward!"', dP:10 },
+      { t:'"My sister has celiac. I always feel bad at these things. Want to go sit on the porch?"', dP:8 },
+    ],
+    hostHere:  [0.15, 0.60, 0.80, 1, 1],              // chance the host is in the room
+    helps:     { host:[0.30, 0.50, 0.50, 0.90, 0.95],  // chance they try to help
+                 guest:[0.10, 0.20, 0.40, 0.65, 0.80] },
+    accurate:  { host:[0.50, 0.65, 0.75, 0.90, 0.95],  // chance their answer is the truth
+                 guest:[0.20, 0.30, 0.50, 0.70, 0.80] },
+    hostCost:  [[3,4], [1,4], [1,3], [0,1], [0,0]],    // happy cost per ask (first ask per food is free)
+    otherCost: [5, 4, 3, 2, 1],                        // asking a guest, before discounts
+    hostBonus: [[-2,1], [-2,2], [-1,3], [-1,4], [-2,6]], // extra certainty when the host answers
+    discount:  [[0,0], [0,1], [0,1], [1,1], [1,1]],    // guests get cheaper when the host raises certainty
+    unhelpHost:[ { t:'"Oh, I\'m sure it\'s fine!"' }, { t:'"Hmm, I\'d have to check. Later!"' }, { t:'"Just eat around anything weird."' } ],
+    hostLines:[
+      [ { t:'"It\'s just a little flour, you\'ll be fine!"', dP:-10 }, { t:'"You can just pick around it, right?"', dP:-5 } ],
+      [ { t:'"Oh no, I forgot to check the dip. Sorry!"', dP:-3 }, { t:'"There\'s veggies! Veggies are safe, right?"', dP:-2 } ],
+      [ { t:'"I think the chips are gluten-free? I got the blue bag."', dP:0 }, { t:'"So glad you made it!"', dP:2 } ],
+      [ { t:'"I tried to keep the GF stuff separate. Shout if you need anything."', dP:4 }, { t:'"Grab a plate before everyone digs in!"', dP:3 } ],
+      [ { t:'"Everything on the left is GF, and I labeled it all."', dP:6 }, { t:'"Your plate has foil on it. Nobody\'s touched it."', dP:6 }, { t:'"If anything looks off, tell me and I\'ll fix it."', dP:5 } ],
+    ],
+  },
+
+  map:[
+    'WWWWWWWWWWWW',
+    'TTT.....KKK.',
+    '......o.....',
+    '..g.......g.',
+    '....CCC.....',
+    'B...........',
+    '...hc...g...',
+    '............',
+    'WWWWWDWWWWWW',
+  ],
+  obj:{ T:'buffet', K:'setaside', B:'snacks', D:'door', g:'npc', o:'host', c:'buddy', h:'buddy' },
+  prompts:{ buffet:'Check the buffet', setaside:'Check the plate on the counter', snacks:'Open your bag', door:'Leave the party', host:'Talk to the host' },
+  npc:{ name:'A guest', prompt:'Talk to a guest', pals:[0,1,2], quips:[
+    { t:'"Is it, like, an allergy? Or a diet thing?"', dP:-4 },
+    { t:'"A little bit won\'t hurt you, right?"', dP:-4 },
+    { t:'"I could never give up bread."', dP:-4 },
+    { t:'"Have you tried the dip? It\'s SO good."', dP:-4 },
+    { t:'"My cousin\'s gluten-free too! She cheats on weekends."', dP:-4 },
+    { t:'"Wait, so you can\'t have ANY of this?"', dP:-4 },
+  ]},
+  snack:{ unlimited:false, hap:5, title:'YOUR BAG', blurb:"Snacks you packed. You know exactly what's in them.",
+    eat:'EAT A SNACK', close:'CLOSE BAG', approach:'You dig through your bag.',
+    note:'Fullness +20 · Happy −5. Rice cakes in the corner while everyone else eats the good stuff.' },
+  door:{ title:'HEAD HOME?', go:'LEAVE', stay:'STAY' },
+  dim:[['T','buffet'],['K','setaside']],
+  endText:{},
+
+  /* Questions without `ask` you answer yourself by looking.
+     Questions with `ask` need a person: the truth is rolled at the start (first truth = the good one),
+     and whoever you ask reports one of `reports`, honestly or not. */
+  foods:{
+    buffet:{
+      name:'BUFFET SNACKS', short:'Buffet', fill:30, c:40, a:30,
+      blurb:'Chips, a veggie tray, two dips, and a cracker tower. Everybody is grazing.',
+      qs:[
+        { id:'label', text:'Is this in its original container, marked GF?', opts:[
+          { key:'y', label:'Yes', c:10, a:-8, r:[-5,3] },
+          { key:'n', label:'No', c:-10, a:10, r:[-5,3] },
+          { key:'i', label:"Can't tell", c:-5, a:3, r:[0,6] } ] },
+        { id:'utensils', text:'Is there bread, crackers, or a shared spoon right next to it?', opts:[
+          { key:'y', label:'Yes', c:-15, a:15, r:[0,5] },
+          { key:'n', label:'No, looks clean', c:5, a:-2, r:[-2,2] },
+          { key:'i', label:"Can't tell", c:-5, a:8, r:[0,8] } ] },
+        { id:'table', ask:true, text:'Is everything on this table GF?',
+          truths:[ { key:'y', p:0.5, a:-10, fact:'Everything on the table was GF.' },
+                   { key:'n', a:12, fact:'Not everything was GF. The spinach dip had flour in it.' } ],
+          reports:{ y:{ say:'"Yep, it\'s all gluten-free!"', c:10 },
+                    n:{ say:'"Not all of it. The dip and crackers aren\'t."', c:-12 },
+                    u:{ say:'"Hmm, honestly not sure."', c:-5 } } },
+        { id:'kitchen', ask:true, text:'Was any of it made in a kitchen that bakes with gluten?',
+          truths:[ { key:'n', p:0.5, a:-6, fact:'Everything was store-bought and sealed.' },
+                   { key:'y', a:10, fact:'The dip was homemade, in a kitchen that bakes bread every weekend.' } ],
+          reports:{ n:{ say:'"Nope, all store-bought and sealed."', c:8 },
+                    y:{ say:'"I made the dip at home! We bake a ton."', c:-10 },
+                    u:{ say:'"Some of it? I didn\'t make it all."', c:-5 } } },
+      ],
+      secrets:[
+        { when:(s, f) => f.A - f.A0 >= 10, text:'By the time you came back, the chip bowl had been double-dipped all night.' },
+        { when:(s, f) => f.truth.table === 'n', text:'Not everything was GF. The spinach dip was thickened with flour.' },
+        { when:(s, f) => f.truth.kitchen === 'y', text:'The dip was homemade, in a kitchen that bakes bread every weekend.' },
+        { when:s => !has(s,'utensils','n'), text:'Someone used the pasta salad spoon in the spinach dip.' },
+        { when:s => !has(s,'label','y'), text:'The "GF" chips got poured into a bowl that held pretzels an hour ago.' },
+        { when:() => true, text: X => +X.host >= 4 ? 'The host kept the GF food separate and labeled. This is what a good host looks like.' : 'Everything checked out. This time.' },
+      ],
+    },
+    setaside:{
+      name:'A PLATE SET ASIDE FOR YOU', short:'Your plate', fill:35, c:50, a:20,
+      blurb:'Foil-covered, on the kitchen counter next to the bread basket. Sticky note: "FOR YOU! GF :)"',
+      qs:[
+        { id:'stored', text:'Is the foil still sealed all the way around?', opts:[
+          { key:'y', label:'Yes', c:5, a:-5, r:[-2,2] },
+          { key:'n', label:"No, it's been opened", c:-15, a:12, r:[0,5] },
+          { key:'i', label:"Can't tell", c:-5, a:3, r:[0,6] } ] },
+        { id:'sep', text:'Does it look made separately from the buffet food?', opts:[
+          { key:'y', label:'Yes', c:8, a:-5, r:[-2,2] },
+          { key:'n', label:'No, same stuff as the buffet', c:-10, a:10, r:[0,5] },
+          { key:'i', label:"Can't tell", c:-3, a:2, r:[0,4] } ] },
+        { id:'ingr', ask:true, text:"What's in it?",
+          truths:[ { key:'s', p:0.6, a:-5, fact:'Plain chicken, rice, and veggies.' },
+                   { key:'h', a:15, fact:'The marinade had regular soy sauce, which is made with wheat.' } ],
+          reports:{ s:{ say:'"Chicken, rice, and veggies. Just salt and pepper."', c:10 },
+                    h:{ say:'"Teriyaki chicken! Homemade marinade."', c:-12 },
+                    u:{ say:'"Uh, whatever was in the pan?"', c:-8 } } },
+        { id:'timing', ask:true, text:'Was it set aside before anyone started serving?',
+          truths:[ { key:'y', p:0.6, a:-10, fact:'It was set aside before anyone served themselves.' },
+                   { key:'n', a:12, fact:'It was plated after serving started, with the same tongs as the rolls.' } ],
+          reports:{ y:{ say:'"First thing, before anyone touched the food."', c:10 },
+                    n:{ say:'"Right after the first round, I think."', c:-10 },
+                    u:{ say:'"I\'m not sure who plated it."', c:-5 } } },
+      ],
+      secrets:[
+        { when:(s, f) => f.A - f.A0 >= 10, text:'While it sat there, someone peeled back the foil to "just see what it was," holding a roll.' },
+        { when:(s, f) => f.truth.timing === 'n', text:'They plated it with the same tongs they used on the rolls.' },
+        { when:(s, f) => f.truth.ingr === 'h', text:'The marinade had regular soy sauce, which is made with wheat.' },
+        { when:s => !has(s,'stored','y'), text:'It sat unsealed next to the bread basket for an hour.' },
+        { when:() => true, text: X => +X.host >= 4 ? 'They plated it first, covered it, and kept it away from the bread. Someone was looking out for you.' : 'It was fine. Somebody did right by you.' },
+      ],
+    },
+  },
+};
+
+/* ---------------- HOME: ALONE OR W/ MARCUS ---------------- */
+SCENARIOS.home = {
+  id:'home', startFull:50, qcost:[0],
+  setup:[
+    { id:'who', title:"WHO'S HOME?", opts:[
+      { label:'Just me', key:'alone', mod:{ npc:null, startHap:85, intro:'Home alone. Your kitchen, your system.',
+          qGuide:['Just you and your own kitchen. You know where everything is.', 'Take your time. Nobody is waiting on you.'] } },
+      { label:'Me and Marcus', key:'marcus', mod:{ startHap:90 } },
+      { label:'Guests are over', key:'guests', soon:true },
+    ] },
+  ],
+  qGuide:['You run through the usual list. Asking Marcus is easy.', "Ask as much as you want. Asking Marcus never costs you anything."],
+  aria:'Your kitchen at home. You start at the front door.',
+  intro:'Home. The one place you mostly get to relax.',
+  map:[
+    'WWWWWWWWWWWW',
+    'MMMF....KKK.',
+    '............',
+    '..g.........',
+    '.....TT.....',
+    'P...........',
+    '............',
+    '............',
+    'WWWWWDWWWWWW',
+  ],
+  obj:{ M:'marcus', F:'leftovers', K:'newsnack', P:'snacks', D:'door', g:'npc' },
+  prompts:{ marcus:"Check what's on the stove", leftovers:'Open the fridge', newsnack:'Check the new snack', snacks:'Open the pantry', door:'Call it a night', npc:'Talk to Marcus' },
+  npc:{ name:'Marcus', prompt:'Talk to Marcus', pals:[3], quips:[
+    { t:'"Do you wanna look at the label to make sure?"', dP:5 },
+    { t:'"Of course I used a clean cutting board!"', dP:5 },
+    { t:'"Whatcha thinkin for dinner?"', dP:[10,15] },
+    { t:'"Your leftovers are next to the eggs, baby!"', dP:6 },
+    { t:'"Groceries are put away in their spots, Mag helped."', dP:6 },
+  ]},
+  snack:{ unlimited:true, hap:0, title:'THE PANTRY', blurb:'The gluten-free side. Marcus puts the groceries away by gluten status, every time.',
+    eat:'GRAB A SNACK', close:'CLOSE PANTRY', approach:'You open the pantry.',
+    note:'Fullness +20. Boring, safe, and yours.' },
+  door:{ title:'CALL IT A NIGHT?', go:'CALL IT A NIGHT', stay:'KEEP GOING' },
+  dim:[['M','marcus'],['F','leftovers'],['K','newsnack']],
+  endText:{
+    glutened:'At home. Where it was supposed to be safe.',
+    safe:"You ate at home without interrogating anyone. Asking Marcus doesn't count. This is what easy looks like.",
+  },
+  foods:{
+    marcus:{
+      name:'SOMETHING MARCUS MADE', fill:40, c:60, a:5,
+      blurb: X => X.who === 'alone' ? 'Marcus cooked before he left. Your portion is on the stove.' : "Dinner's on the stove. Marcus cooked tonight.",
+      trustEat:{ label:"MARCUS MADE IT, I'M GOOD", c:20 },
+      qs:[
+        { id:'who', text:'How well does Marcus get it?', tier:true },
+        { id:'labels', text:'Did he check every label?', opts:[
+          { key:'y', label:'Yes', c:10, a:-3, r:[-2,2] },
+          { key:'n', label:'No', c:-20, a:30, r:[0,5] },
+          { key:'i', label:"I don't know", c:-10, a:5, r:[0,10] } ] },
+        { id:'tools', text:'Were dedicated tools used? Cutting board, colander, wooden spoons?', opts:[
+          { key:'y', label:'Yes', c:10, a:-5, r:[-2,2] },
+          { key:'n', label:'No', c:-15, a:15, r:[0,5] },
+          { key:'i', label:"I don't know", c:-5, a:5, r:[-2,10] } ] },
+        { id:'toaster', text:'Did the shared toaster, butter, or condiments get involved?', opts:[
+          { key:'y', label:'Yes', c:-15, a:20, r:[0,5] },
+          { key:'n', label:'No. His toast butter is boxed up and labeled "NO KATE! GLUTEN!"', c:10, a:-3, r:[-2,1] },
+          { key:'i', label:"I don't know", c:-5, a:5, r:[0,5] } ] },
+      ],
+      secrets:[
+        { when:s => !has(s,'labels','y'), text:'The broth brand quietly changed its recipe. The new one has wheat, and the front of the box looks exactly the same.' },
+        { when:s => !has(s,'tools','y'), text:"The spice blend was packed in a facility that also handles wheat. The label didn't say so." },
+        { when:() => true, text:'Marcus did everything right. You never get a break from worrying, but having Marcus on your side makes a big difference.' },
+      ],
+    },
+    newsnack:{
+      name:'NEW PACKAGED SNACK', fill:15, c:50, a:10,
+      blurb:"A bag of chips from Marcus's latest grocery run.",
+      qs:[
+        { id:'shelf', text:'Did it get put away on the gluten-free side?', opts:[
+          { key:'y', label:'Yes, GF side', c:15, a:-5, r:[-2,2] },
+          { key:'n', label:"No, it's on the gluten side", c:-25, a:40, r:[0,10] },
+          { key:'i', label:"It's still on the counter", c:-5, a:3, r:[0,5] } ] },
+        { id:'label', text:'Is it labeled certified GF?', opts:[
+          { key:'c', label:'Yes, certified', c:20, a:-8, r:[-3,2] },
+          { key:'g', label:'Says GF, not certified', c:5, a:-2, r:[-2,8] },
+          { key:'n', label:'No label', c:-15, a:20, r:[0,5] } ] },
+        { id:'warn', text:'Is there a "may contain" or shared-facility warning?', opts:[
+          { key:'y', label:'Yes', c:-15, a:10, r:[0,5] },
+          { key:'n', label:'No', c:5, a:-2, r:[-2,2] },
+          { key:'i', label:"The label's unclear", c:-5, a:3, r:[0,5] } ] },
+        { id:'before', text:'Have you eaten it before and been fine?', opts:[
+          { key:'y', label:'Yes', c:15, a:-2, r:[-2,2] },
+          { key:'yb', label:'Yes, but recipes change', c:5, a:0, r:[-2,5] },
+          { key:'n', label:'No', c:-5, a:0, r:[0,3] } ] },
+      ],
+      secrets:[
+        { when:s => has(s,'shelf','n'), text:"It's the regular version. It was on the gluten side for a reason." },
+        { when:s => !has(s,'label','c'), text:"It's made on the same line as the regular version." },
+        { when:s => !has(s,'warn','n'), text:'The "may contain wheat" warning was on the back flap, in tiny print.' },
+        { when:s => !has(s,'before','y'), text:'They changed the recipe last month and added barley malt flavoring.' },
+        { when:() => true, text:'Certified GF means it tested under a threshold. It doesn\'t mean zero.' },
+      ],
+    },
+    leftovers:{
+      name:'LEFTOVERS IN THE FRIDGE', fill:30, c:55, a:5,
+      blurb:'A container on the fridge shelf. Marcus labels the leftovers, always.',
+      qs:[
+        { id:'label', text:'Is it labeled GF, with a date?', opts:[
+          { key:'y', label:'Yes, Marcus labeled it', c:20, a:-6, r:[-2,2] },
+          { key:'m', label:'It says "maybe gluten?"', c:-20, a:25, r:[0,10] },
+          { key:'i', label:"Can't read the handwriting", c:-5, a:2, r:[0,4] } ] },
+        { id:'side', text:'Is it on the gluten-free side of the fridge?', opts:[
+          { key:'y', label:'Yes', c:10, a:-4, r:[-2,2] },
+          { key:'n', label:'No, the gluten side', c:-20, a:25, r:[0,8] },
+          { key:'i', label:"It got shuffled around", c:-5, a:4, r:[0,5] } ] },
+        { id:'who', text:'Who made it?', tier:true, extra:[
+          { key:'me', label:'I did', c:20, a:-10, r:[-3,3] },
+          { key:'mk', label:'Marcus did', c:15, a:-8, r:[-3,3] } ] },
+      ],
+      secrets:[
+        { when:s => has(s,'side','n'), text:"It was Marcus's regular pasta. Gluten side, gluten food." },
+        { when:s => has(s,'label','m'), text:'Marcus wasn\'t sure about the sauce, so he labeled it "maybe gluten?" and he was right to.' },
+        { when:s => !has(s,'side','y'), text:'It got pushed under the regular bread during a fridge reshuffle.' },
+        { when:() => true, text:'It was exactly what the label said. Labels do a lot of the worrying for you.' },
+      ],
+    },
+  },
+};
+
+/* ---------------- RESTAURANT ----------------
+   Setup: who you're with (+ their stars) → how the place got picked → cuisine → snacks.
+   The place sets the base numbers and how much the server can be trusted (trust 1–5,
+   indexed like the party host's stars). Unless someone else picked it last-minute,
+   you looked at the menu ahead of time and came with a planned dish.
+   Questions without `ask` you answer yourself; questions with `ask` go to your server,
+   either directly or through a 4–5★ friend (or Marcus) who asks for you (free, and they always ask). */
+/* ---------------- WHO YOU CAME WITH ----------------
+   Your company, by scenario and stars. 4–5★ (and Marcus) are helpers: they ask for you.
+   1–3★ are two people at your table who don't ask for you. Lines are drafts. */
+const NPC_MARCUS_OUT = { name:'Marcus', prompt:'Talk to Marcus', pals:[3], helper:true, quips:[
+  { t:'"Want me to ask about the fryer?"', dP:5 },
+  { t:'"I already told them it\'s celiac, not a preference."', dP:6 },
+  { t:'"Whatcha thinkin? We can split something."', dP:[8,12] },
+  { t:'"We can always just go to our usual spot."', dP:5 },
+]};
+const NPC_MARCUS_PARTY = { name:'Marcus', prompt:'Talk to Marcus', pals:[3], helper:true, quips:[
+  { t:'"I\'ll go ask about the dip. Stay here."', dP:5 },
+  { t:'"Say the word and we\'ll leave. I mean it."', dP:6 },
+  { t:'"I brought extra rice cakes, just in case."', dP:5 },
+]};
+const REST_COMPANY = [
+  { name:'Your company', prompt:'Talk to your table', two:true, pals:[1,2], quips:[   // 1★
+    { t:'"Ooh, is it a keto thing?"', dP:-4 },
+    { t:'"You can just pick the croutons off, right?"', dP:-5 },
+    { t:'"Don\'t mind us, we\'re getting the bread."', dP:-4 },
+    { t:'"Sorry, we kind of ordered already."', dP:-4 },
+  ]},
+  { name:'Your company', prompt:'Talk to your table', two:true, pals:[1,2], quips:[   // 2★
+    { t:'"Is gluten-free a lot healthier?"', dP:-2 },
+    { t:'"I feel so bad eating this in front of you."', dP:-3 },
+    { t:'"Sorry, we kind of ordered already."', dP:-3 },
+  ]},
+  { name:'Your company', prompt:'Talk to your table', two:true, pals:[1,2], quips:[   // 3★
+    { t:'"What are you thinking of getting?"', dP:0 },
+    { t:'"Let us know if you want to go somewhere else."', dP:3 },
+    { t:'"Is the fish any good here?"', dP:0 },
+  ]},
+  { name:'Your friend', prompt:'Talk to your friend', pals:[2], helper:true, quips:[   // 4★
+    { t:'"Want me to ask about that one?"', dP:4 },
+    { t:'"Tell me what you need. I\'ll do the talking."', dP:5 },
+    { t:'"We can split something if you want."', dP:4 },
+  ]},
+  { name:'Your bestie', prompt:'Talk to your bestie', pals:[0], helper:true, badge:'heart', quips:[   // 5★
+    { t:'"I got it. Excuse me, can we ask about the gluten-free stuff?"', dP:6 },
+    { t:'"You want me to grill the waiter? Because I will."', dP:5 },
+    { t:'"We can leave and get tacos. I truly do not care."', dP:5 },
+    { t:'"I\'m keeping the bread basket on MY side."', dP:4 },
+  ]},
+];
+const PARTY_COMPANY = [
+  { name:'Your company', prompt:'Talk to the people you came with', two:true, pals:[1,2], quips:[   // 1★
+    { t:'"Just try a little! It\'s a party!"', dP:-5 },
+    { t:'"Can\'t you take a pill for it or something?"', dP:-4 },
+    { t:'"You\'re being kind of a lot about the food."', dP:-5 },
+  ]},
+  { name:'Your company', prompt:'Talk to the people you came with', two:true, pals:[1,2], quips:[   // 2★
+    { t:'"Is it really that bad if you have a little?"', dP:-3 },
+    { t:'"There\'s veggies! Those are safe, right?"', dP:-2 },
+    { t:'"Sorry, I didn\'t think to check anything."', dP:-2 },
+  ]},
+  { name:'Your company', prompt:'Talk to the people you came with', two:true, pals:[1,2], quips:[   // 3★
+    { t:'"Fun party, huh?"', dP:1 },
+    { t:'"Have you tried the dip? Oh wait. Sorry!"', dP:-1 },
+    { t:'"Want to grab a drink?"', dP:1 },
+  ]},
+  { name:'Your friend', prompt:'Talk to your friend', pals:[2], helper:true, quips:[   // 4★
+    { t:'"Want me to ask the host about anything?"', dP:4 },
+    { t:'"Stick with me. I\'ll run interference."', dP:4 },
+  ]},
+  { name:'Your bestie', prompt:'Talk to your bestie', pals:[0], helper:true, badge:'heart', quips:[   // 5★
+    { t:'"I already scoped out the buffet. Want the report?"', dP:5 },
+    { t:'"If anyone says \'just a little won\'t hurt,\' I\'m fighting them."', dP:5 },
+    { t:'"We can leave and get tacos. I truly do not care."', dP:5 },
+  ]},
+];
+function companion(where, X) {
+  const cs = cStars(X);
+  if (!cs) return null;
+  if (X.who === 'marcus') return where === 'party' ? NPC_MARCUS_PARTY : NPC_MARCUS_OUT;
+  return (where === 'party' ? PARTY_COMPANY : REST_COMPANY)[cs - 1];
+}
+
+/* The party plate, when the person you came with made it at home.
+   Marcus always gets it right (p = 1); the risk is the counter, not him. */
+function buddyPlate(m, cs) {
+  const p = m ? 1 : COMPANY.plateGood[cs - 1];
+  return {
+    name:'A PLATE FROM HOME', short:'Your plate', fill:35, abs:true,
+    c: m ? 75 : COMPANY.plateC[cs - 1], a: m ? 3 : COMPANY.plateA[cs - 1],
+    blurb:`${m ? 'Marcus' : 'Your friend'} made it at home and brought it. Now it's on the kitchen counter, next to the bread basket.`,
+    qs:[
+      { id:'stored', text:'Is the foil still sealed all the way around?', opts:[
+        { key:'y', label:'Yes', c:5, a:-5, r:[-2,2] },
+        { key:'n', label:"No, it's been opened", c:-15, a:12, r:[0,5] },
+        { key:'i', label:"Can't tell", c:-5, a:3, r:[0,6] } ] },
+      { id:'spot', text:'Is it still where it was left?', opts:[
+        { key:'y', label:'Yes', c:5, a:-3, r:[-2,2] },
+        { key:'n', label:'No, someone moved it next to the rolls', c:-10, a:10, r:[0,5] },
+        { key:'i', label:"Can't tell", c:-3, a:2, r:[0,4] } ] },
+      { id:'ingr', ask:true, text:"What's in it?",
+        truths:[ { key:'s', p, a:-5, fact:'Plain chicken, rice, and veggies.' },
+                 { key:'h', a:15, fact:'The marinade had regular soy sauce, which is made with wheat.' } ],
+        reports:{ s:{ say:'"Chicken, rice, and veggies. Just salt and pepper."', c:10 },
+                  h:{ say:'"Teriyaki chicken! I used the soy sauce we had."', c:-12 },
+                  u:{ say:'"Uh, I kind of threw it together?"', c:-8 } } },
+      { id:'kitchen', ask:true, text:'Did they use clean pans and a clean cutting board?',
+        truths:[ { key:'y', p, a:-6, fact:'Clean pans, a clean board, nothing shared.' },
+                 { key:'n', a:10, fact:'They cut the chicken on the same board they use for bread.' } ],
+        reports:{ y:{ say:'"Fresh pans, clean board. I washed everything first."', c:10 },
+                  n:{ say:'"I used the board I always use. Is that bad?"', c:-10 },
+                  u:{ say:'"I think so? I didn\'t really think about it."', c:-5 } } },
+    ],
+    secrets:[
+      { when:(s, f) => f.A - f.A0 >= 10, text:'While it sat there, someone peeled back the foil to "just see what it was," holding a roll.' },
+      { when:(s, f) => f.truth.ingr === 'h', text:"They used regular soy sauce in the marinade. They didn't know it's made with wheat." },
+      { when:(s, f) => f.truth.kitchen === 'n', text:'They cut the chicken on the same board they use for bread.' },
+      { when:s => has(s,'spot','n') || !has(s,'stored','y'), text:'Someone opened the foil to peek, and it sat open next to the bread basket for an hour.' },
+      { when:() => true, text: m ? 'Marcus did everything right. You never get a break from worrying, but having Marcus on your side makes a big difference.'
+                                 : 'Your friend made it with care, and it got here safe.' },
+    ],
+  };
+}
+
+SCENARIOS.restaurant = {
+  id:'restaurant', startFull:45, startHap:80, qcost:[0],
+  qGuide:['You check what you can see for yourself.', "Anything you can't see, you'll have to ask your server about."],
+  aria:'A restaurant dining room. You start at the front door.',
+  intro: X => ({
+    known:'Your usual spot. The host waves you in.',
+    vetted:'They called ahead for you. The server already knows you\'re coming.',
+    friend:'New to you, but the staff all wave at your friend.',
+    new:'Somewhere new. You scan the menu for the little GF symbol.',
+    last:'Dinner got picked for you. You\'re seeing this menu for the first time, at the table.',
+  })[X.place] + (X.cuisine === 'bread' ? ' The bread basket beat you to the table.' : ''),
+  setup:[
+    WHO_STEP(true),
+    COMPANY_STEP,
+    { id:'place', title:'HOW DID THIS PLACE GET PICKED?', opts:[
+      { label:'Our place. Tested, usually safe.', key:'known', mod:{ base:{ C:75, A:25, r:[-5,15] } } },
+      { label:'They picked it and vetted it for me', key:'vetted', when:HELPER,
+        mod:{ base:{ C:80, A:15, r:[-5,10] }, startHap:88 } },
+      { label:"They know it well, but it's new to me", key:'friend', when: X => cStars(X) >= 3,
+        mod:{ base:{ C:60, A:28, r:[-5,15] } } },
+      { label:'Somewhere new to all of us', key:'new', mod:{ base:{ C:40, A:40, r:[-5,15] } } },
+      { label:'Someone else picked it, and I just found out', key:'last',
+        mod:{ base:{ C:35, A:40, r:[-5,15] }, startHap:70 } } ] },
+    { id:'cuisine', title:"WHAT'S ON THE MENU?", opts:[
+      { label:'Indian or Mexican. Lots of it is GF anyway.', key:'gf', mod:{ dC:10, dA:-10 } },
+      { label:'Japanese. Soy sauce in everything, but sushi can be safe.', key:'jp', mod:{ dC:0, dA:5 } },
+      { label:'American. A little of everything.', key:'mix', mod:{} },
+      { label:'Italian. Famous for their homemade bread!!', key:'bread', mod:{ dC:-15, dA:15 } } ] },
+    SNACK_STEP('Purse snacks. Each one fills you up by 20, but eating them under the table costs a little happiness.'),
+  ],
+
+  /* Runs after the setup picks: server trust, the planned dish, and the rare surprises. */
+  prep(sc, X) {
+    sc.stars = { known:4, vetted:5, friend:4, new:3, last:2 }[X.place];
+    // Better places have better kitchens: added to the chance each "ask the server" fact is the safe one.
+    sc.truthBoost = { known:0.15, vetted:0.25, friend:0.15, new:0, last:-0.05 }[X.place];
+    // Who you're with: how awkward asking feels, who's at the table, and how honest the server is with you.
+    const cs = cStars(X);
+    sc.cstars = cs;
+    sc.socialMult = socialFor(X);
+    sc.buddy = companion('restaurant', X);
+    sc.serverAccBonus = cs ? COMPANY.serverAcc[cs - 1] : 0;
+    const foods = { ...sc.foods };
+    if (X.place !== 'last') foods.gfitem = { ...foods.gfitem,
+      name:'THE DISH YOU PLANNED ON', short:'Your planned dish', c:foods.gfitem.c + 15, a:foods.gfitem.a - 5,
+      blurb:'You looked at the menu before you came and picked this one out.',
+      trustEat:{ label:"I PLANNED THIS ONE. I'M GOOD", c: X.place === 'known' || X.place === 'vetted' ? 10 : 5 } };
+    sc.surprise = X.place === 'friend' && Math.random() < 0.05;   // 1 in 20, only when the staff know your friend
+    if (!sc.surprise) delete foods.house;
+    sc.pleasant = X.place === 'last' && Math.random() < 0.15;      // last-minute place turns out to have a GF menu
+    sc.foods = foods;
+  },
+
+  /* YOUR SERVER. Lists are indexed by trust: [1, 2, 3, 4, 5]. Cost is scaled by who you're with. */
+  people:{
+    hostTitle:'YOUR SERVER', hostShort:'Server', hostWho:'your server',
+    hostBlurb:'Busy, but stopping by your table.',
+    findMsg: X => HELPER(X) ? 'Flag down your server, or have the person you came with ask for you.' : 'Go flag down your server.',
+    hostHere:  [1, 1, 1, 1, 1],
+    helps:     { host:[0.50, 0.65, 0.75, 0.90, 0.95], guest:[0, 0, 0, 0, 0] },
+    accurate:  { host:[0.55, 0.65, 0.75, 0.90, 0.95], guest:[0, 0, 0, 0, 0] },
+    hostCost:  [[4,5], [3,4], [2,3], [1,2], [0,1]],
+    otherCost: [0, 0, 0, 0, 0],
+    hostBonus: [[-2,1], [-2,2], [-1,3], [-1,4], [-1,5]],
+    discount:  [[0,0], [0,0], [0,0], [0,0], [0,0]],
+    unhelpHost:[ { t:'"I think it\'s fine? Most people don\'t ask."' }, { t:'"Let me check… actually, it\'s probably fine."' }, { t:'"We can\'t really guarantee anything."' } ],
+    hostLines:[
+      [ { t:'"Gluten-free? Like, the diet?"', dP:-4 } ],
+      [ { t:'"I can ask, but the kitchen\'s slammed tonight."', dP:-2 } ],
+      [ { t:'"Let me know if you have any allergies!"', dP:1 } ],
+      [ { t:'"I\'ll flag your order for the kitchen."', dP:4 } ],
+      [ { t:'"Celiac, right? I already told the kitchen."', dP:6 } ],
+    ],
+  },
+
+  map:[
+    'WWWWWWWWWWWW',
+    'MM..........',
+    '............',
+    '........o...',
+    '...TTTh.....',
+    '..cTTTP.....',
+    '........XX..',
+    '............',
+    'WWWWWDWWWWWW',
+  ],
+  obj:{ M:'menu', T:'fries', U:'house', P:'snacks', D:'door', c:'buddy', h:'buddy', o:'host' },
+  prompts:{ menu:'Read the menu', fries:'Check the fries on the table', house:'Look at the soup',
+            snacks:'Open your purse', door:'Ask for the check', host:'Talk to your server' },
+  npc:null,
+  snack:{ unlimited:false, hap:5, title:'YOUR PURSE', blurb:"Emergency snacks. You know exactly what's in them.",
+    eat:'EAT A SNACK', close:'CLOSE PURSE', approach:'You dig through your purse.',
+    note:'Fullness +20 · Happy −5. Rice cakes under the table, at a restaurant.' },
+  door:{ title:'ASK FOR THE CHECK?', go:'GET THE CHECK', stay:'NOT YET' },
+  dim:[['T','fries'],['U','house']],
+  menu:['gfitem', 'modified'],   // dishes you pick from the menu
+  endText:{
+    glutened:'Restaurants are a gamble, even the good ones.',
+    safe: X => X.place === 'vetted' ? 'You ate a whole restaurant meal and you feel fine. Someone did the work for you this time.'
+                                    : 'You ate a whole restaurant meal and you feel fine. Write this place down.',
+  },
+  foods:{
+    gfitem:{
+      name:'MENU ITEM MARKED GF', short:'GF menu item', fill:60, c:0, a:0,
+      blurb: X => ({ gf:'Half the menu has the little GF symbol.', jp:'A few rolls are marked GF. Everything else swims in soy sauce.',
+                     mix:"There's a short GF section near the bottom of the menu.",
+                     bread:'Two dishes have a GF symbol. The other twenty are pasta.' })[X.cuisine],
+      trustEat: X => X.place === 'known' ? { label:"WE ALWAYS GET THIS HERE. I'M GOOD", c:10 } : null,
+      qs:[
+        { id:'before', text:'Have you had this dish here before and been fine?', opts:[
+          { key:'y', label:'Yes, lots of times', c:15, a:-4, r:[-3,2] },
+          { key:'o', label:'Once', c:5, a:-1, r:[-2,2] },
+          { key:'n', label:'No, first time', c:-5, a:0, r:[0,3] } ] },
+        { id:'disclaimer', text:'Does the menu say "gluten-friendly, can\'t guarantee"?', opts:[
+          { key:'y', label:'Yes', c:-10, a:5, r:[0,4] },
+          { key:'n', label:'No', c:5, a:-2, r:[-2,2] },
+          { key:'i', label:"Didn't see", c:-3, a:1, r:[0,3] } ] },
+        { id:'kitchen', ask:true, text:'Will the kitchen use a clean prep surface, gloves, and pans?',
+          truths:[ { key:'y', p:0.55, a:-10, fact:'The kitchen cleaned the station and changed gloves.' },
+                   { key:'n', a:15, fact:'It was made on the same surface as everything else.' } ],
+          reports:{ y:{ say:'"Yes, they\'re really careful about that."', c:12 },
+                    n:{ say:'"Honestly, it\'s all one line back there."', c:-12 },
+                    u:{ say:'"I think so? I can check."', c:-5 } } },
+        { id:'hidden', ask:true, text:'Is anything in it made with wheat? Sauce, seasoning, crunchy bits?',
+          truths:[ { key:'n', p:0.65, a:-6, fact:'Nothing in it had wheat.' },
+                   { key:'y', a:18, fact: X => X.cuisine === 'jp' ? 'The "crab" was imitation crab, which is made with wheat.' : 'The sauce was thickened with flour.' } ],
+          reports:{ n:{ say:'"Nope, nothing with wheat."', c:10 },
+                    y:{ say:'"Oh, there\'s some wheat in the sauce."', c:-15 },
+                    u:{ say:'"I\'d have to ask the kitchen."', c:-5 } } },
+      ],
+      secrets:[
+        { when:(s, f) => f.truth.kitchen === 'n', text:'The cook made it right, then finished it on the same flat-top as everything else.' },
+        { when:(s, f) => f.truth.hidden === 'y', text: X => X.cuisine === 'jp' ? 'The "crab" in the roll was imitation crab, which is made with wheat.' : 'The sauce was thickened with flour.' },
+        { when:(s, f, X) => X.cuisine === 'bread', text:'Flour hangs in the air all night. They make the bread in the same kitchen, right next to the line.' },
+        { when:(s, f, X) => X.place === 'new' || X.place === 'last', text:'The GF symbol on the menu was from the old chef. The new one changed the recipe.' },
+        { when:() => true, text: X => X.place === 'known' || X.place === 'vetted' ? "The kitchen did it right, like they usually do. That's why it's on your list." : 'The kitchen did it right. Maybe this one goes on the list.' },
+      ],
+    },
+    modified:{
+      name:'A DISH MADE GF WITH CHANGES', short:'Modified dish', fill:50, c:-20, a:15,
+      blurb: X => ({ gf:'Something you love that needs one swap. "Can I get it without the naan?"',
+                     jp:'A roll you love. "Could you leave off the crunchy bits and the eel sauce?"',
+                     mix:'The burger, no bun. Or a salad, no croutons.',
+                     bread:'The special is pasta. "Could you do it with GF pasta?"' })[X.cuisine],
+      qs:[
+        { id:'simple', text:'Is the change simple, like leaving one thing off?', opts:[
+          { key:'y', label:'Yes', c:5, a:-3, r:[-2,2] },
+          { key:'n', label:'No, lots of swaps', c:-8, a:8, r:[0,4] },
+          { key:'i', label:"Can't tell", c:-3, a:2, r:[0,3] } ] },
+        { id:'remake', ask:true, text:'Will they make it fresh, or just pick the bun off?',
+          truths:[ { key:'r', p:0.5, a:-10, fact:'They made it fresh, start to finish.' },
+                   { key:'p', a:35, fact:'They took the bun off and sent the same plate back out.' } ],
+          reports:{ r:{ say:'"They\'ll make you a whole new one."', c:12 },
+                    p:{ say:'"They\'ll just leave it off."', c:-20 },
+                    u:{ say:'"Should be fine?"', c:-8 } } },
+        { id:'sauce', ask:true, text:'Any hidden gluten in the sauce, marinade, or seasoning?',
+          truths:[ { key:'n', p:0.55, a:-8, fact:'The sauce and seasoning were gluten-free.' },
+                   { key:'y', a:25, fact: X => X.cuisine === 'jp' ? 'The crunchy bits on top were tempura flakes.' : 'The house seasoning has flour in it to keep it from clumping.' } ],
+          reports:{ n:{ say:'"Nope, all gluten-free."', c:10 },
+                    y:{ say:'"Oh, the sauce has wheat in it."', c:-15 },
+                    u:{ say:'"Not sure, sorry!"', c:-6 } } },
+      ],
+      secrets:[
+        { when:(s, f) => f.truth.remake === 'p', text:'They took the bun off and sent the same plate back out.' },
+        { when:(s, f) => f.truth.sauce === 'y', text: X => X.cuisine === 'jp' ? 'The crunchy bits on top were tempura flakes.' : 'The "house seasoning" has flour in it to keep it from clumping.' },
+        { when:(s, f, X) => X.cuisine === 'bread', text:'The GF pasta got cooked in the same water as the regular pasta.' },
+        { when:(s, f, X) => X.cuisine === 'gf', text:'The naan and the flour tortillas get warmed on the same surface as everything else.' },
+        { when:() => true, text:'They made it fresh, start to finish. Somebody in that kitchen gets it.' },
+      ],
+    },
+    fries:{
+      name:'FRIES FOR THE TABLE', short:'Fries', fill:25, c:-10, a:10,
+      blurb: X => X.who === 'solo' ? 'You ordered fries. They came out fast.' : 'Somebody ordered fries for the table. They smell amazing.',
+      qs:[
+        { id:'coat', text:'Are they coated or seasoned?', opts:[
+          { key:'n', label:'Plain, just salt', c:5, a:-2, r:[-2,2] },
+          { key:'y', label:'Coated or seasoned', c:-10, a:10, r:[0,5] },
+          { key:'i', label:"Can't tell", c:-5, a:5, r:[0,5] } ] },
+        { id:'hands', text:'Has anyone grabbed one after touching the bread?', opts:[
+          { key:'y', label:'Yes', c:-15, a:15, r:[0,5] },
+          { key:'n', label:"No, I've been watching", c:5, a:-2, r:[-2,2] },
+          { key:'i', label:"I wasn't watching", c:-5, a:6, r:[0,6] } ] },
+        { id:'fryer', ask:true, text:'Is there a dedicated fryer?',
+          truths:[ { key:'y', p:0.4, a:-20, fact:'The fryer only does fries.' },
+                   { key:'n', a:45, fact:'The fryer also does onion rings and breaded chicken.' } ],
+          reports:{ y:{ say:'"Yep, fries only!"', c:18 },
+                    n:{ say:'"No, it\'s shared with the onion rings."', c:-25 },
+                    u:{ say:'"I think so? Not totally sure."', c:-8 } } },
+      ],
+      secrets:[
+        { when:(s, f) => f.truth.fryer === 'n', text:'The fryer also does the onion rings and the breaded chicken.' },
+        { when:s => !has(s,'hands','n'), text:'Someone grabbed a fry right after tearing a roll.' },
+        { when:s => !has(s,'coat','n'), text:'The seasoning blend has wheat flour in it, for "crispiness."' },
+        { when:(s, f) => f.truth.fryer === 'y', text:'The "dedicated" fryer gets onion rings on busy nights.' },
+        { when:() => true, text:'Dedicated fryer, plain salt, no bread hands. Fries, the way they should be.' },
+      ],
+    },
+    /* Rare: shows up partway through, on the house, because the staff know your friend.
+       While it sits in front of you, every action makes you a little hungrier. */
+    house:{
+      name:'ON THE HOUSE: SOUP', short:'Free soup', fill:15, c:60, a:45, abs:true, surprise:true,   // abs: fixed numbers, not added to the place's base
+      blurb:"The staff brought soup for the table, on the house, because they know your friend. It smells amazing.",
+      qs:[
+        { id:'bits', text:'Can you see crunchy bits or noodles in it?', opts:[
+          { key:'y', label:'Yes, little crunchy bits', c:-15, a:15, r:[0,5] },
+          { key:'n', label:'No, just broth and tofu', c:5, a:-3, r:[-2,2] },
+          { key:'i', label:"Can't tell", c:-3, a:2, r:[0,3] } ] },
+        { id:'gf', ask:true, removes:true, text:'Is the soup gluten-free?',
+          truths:[ { key:'g', p:0.3, a:-30, fact:'The soup was gluten-free.' },
+                   { key:'n', a:40, fact:'The miso had barley in it, and the crunchy bits were tempura flakes.' } ],
+          reports:{ g:{ say:'"Yep, our miso is gluten-free!"', c:12 },
+                    n:{ say:'"No, I\'m so sorry!! Gluten allergy? I\'ll bring you the GF soy sauce."', c:-25, care:true },
+                    u:{ say:'"Hmm, I\'m not sure what\'s in the broth."', c:-8 } } },
+      ],
+      secrets:[
+        { when:(s, f) => f.truth.gf === 'n', text:'The miso had barley in it, and the crunchy bits were tempura flakes.' },
+        { when:() => true, text:'The soup was gluten-free. A nice surprise, for once.' },
+      ],
+    },
+  },
+};
+
+/* ====================================================================
+   ENGINE
+   ==================================================================== */
+let SC, MAP, rects, npcs;
+let S, mode = 'title', lastSnacks = 0;
+const P = { tx:5, ty:7, px:80, py:112, dir:'up', moving:false, toX:80, toY:112 };
+let held = null, queued = null, frame = 0, target = null, flashMsg = null, flashUntil = 0, dlg = null;
+
+const val = v => typeof v === 'function' ? v(S ? S.setup : {}) : v;
+
+/* Build a playable copy of a scenario with the player's setup picks applied. */
+function buildScenario(id, picks) {
+  const sc = { ...SCENARIOS[id] };
+  let base = null, snacks = 0;
+  for (const o of Object.values(picks)) {
+    if (o.snacks != null) snacks = o.snacks;
+    const m = o.mod || {};
+    for (const k in m) {
+      if (k === 'base') base = { ...m.base };
+      else if (k === 'dC') base.C += m.dC;
+      else if (k === 'dA') base.A += m.dA;
+      else sc[k] = m[k];
+    }
+  }
+  sc.base = base;
+  const X = {}; for (const k in picks) X[k] = picks[k].key;
+  if (sc.prep) sc.prep(sc, X);          // scenario-specific setup (restaurant: server trust, planned dish, surprises)
+  if (!sc.npc) sc.map = sc.map.map(r => r.replace(/g/g, '.'));
+  // The people you came with ('c', plus 'h' when it's two of them).
+  if (!sc.buddy) sc.map = sc.map.map(r => r.replace(/[ch]/g, '.'));
+  else if (!sc.buddy.two) sc.map = sc.map.map(r => r.replace(/h/g, '.'));
+  // Host NPC ('o' on the map): rolled once per game from the host's stars, then stays put.
+  if (sc.people) {
+    if (sc.stars == null) sc.stars = +(picks.host ? picks.host.key : 3);
+    sc.hostHere = Math.random() < sc.people.hostHere[sc.stars - 1];
+  }
+  if (!sc.hostHere) sc.map = sc.map.map(r => r.replace(/o/g, '.'));
+  return { sc, snacks };
+}
+
+function loadScenario(sc) {
+  SC = sc; MAP = SC.map; rects = {}; npcs = [];
+  MAP.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (ch === 'g') { npcs.push({ x, y, kind:'npc', n:npcs.filter(o => o.kind === 'npc').length }); return; }
+    if (ch === 'c' || ch === 'h') { npcs.push({ x, y, kind:'buddy', n:npcs.filter(o => o.kind === 'buddy').length }); return; }
+    if (ch === 'o') { npcs.push({ x, y, kind:'host' }); return; }
+    if (ch === '.' || ch === 'W') return;
+    const r = rects[ch] || (rects[ch] = { x0:x, y0:y, x1:x, y1:y });
+    r.x0 = Math.min(r.x0, x); r.y0 = Math.min(r.y0, y); r.x1 = Math.max(r.x1, x); r.y1 = Math.max(r.y1, y);
+  }));
+  $('cv').setAttribute('aria-label', SC.aria);
+}
+
+function newGame(id, picks = {}) {
+  const { sc, snacks } = buildScenario(id, picks);
+  loadScenario(sc);
+  lastSnacks = SC.snack.unlimited ? 0 : snacks;
+  const setup = {}; for (const k in picks) setup[k] = picks[k].key;
+  S = { Full:SC.startFull, Hap:SC.startHap ?? 100, snacks:SC.snack.unlimited ? Infinity : snacks, snacksEaten:0, asked:0, foods:{}, setup, otherDiscount:0 };
+  for (const fid in SC.foods) {
+    const F = SC.foods[fid], B = SC.base;
+    const rel = B && !F.abs;   // most foods are offsets from the place's base; abs foods use their own numbers
+    const C = clamp(rel ? B.C + F.c : F.c);
+    let A = clamp(rel ? B.A + F.a + ri(B.r) : F.a + ri(B ? B.r : [-5,10]));
+    // Questions only a person can answer: roll the hidden truth now. It's part of the real risk from the start.
+    const truth = {};
+    for (const q of F.qs) if (q.ask) {
+      const p0 = q.truths[0].p, pGood = p0 >= 1 ? 1 : Math.min(0.95, Math.max(0.05, p0 + (SC.truthBoost || 0)));   // p 1 = always right (Marcus)
+      const t = Math.random() < pGood ? q.truths[0] : q.truths[1];
+      truth[q.id] = t.key; A = clamp(A + t.a);
+    }
+    S.foods[fid] = { C, A, A0:A, ans:{}, status:null, Cat:null, truth, reports:[], asks:0 };
+  }
+  S.actions = 0; S.surpriseAt = ri([3, 6]);
+  // VISITS: how many times you walked up to each thing in the room. Tracked everywhere; affects nothing (yet).
+  S.visits = {};
+  const inRoom = Object.keys(SC.obj).filter(ch => MAP.some(r => r.includes(ch)) || (SC.obj[ch] === 'house' && SC.foods.house));   // the rare soup only when it's coming
+  for (const name of [...new Set(inRoom.map(ch => visitKey(SC.obj[ch]))), ...(SC.menu || [])]) S.visits[name] = 0;
+  let intro = val(SC.intro);
+  if (SC.pleasant) {   // last-minute place turns out to be great
+    for (const f of Object.values(S.foods)) { f.C = clamp(f.C + 15); f.A = clamp(f.A - 10); f.A0 = f.A; }
+    S.Hap = clamp(S.Hap + 8);
+    intro = 'Pleasant surprise: they have a whole separate gluten-free menu! Happy +8';
+  }
+  Object.assign(P, { tx:5, ty:7, px:80, py:112, toX:80, toY:112, dir:'up', moving:false });
+  held = queued = null; dlg = null; flashMsg = null; target = null;
+  closeDialog(); show('play'); hud();
+  flash(intro, 5200);
+}
+
+/* ---------- Setup questions before a scenario ---------- */
+let SU = null;
+function startSetup(id) {
+  const steps = SCENARIOS[id].setup;
+  if (!steps || !steps.length) { newGame(id); return; }
+  SU = { id, step:0, picks:{} }; show('setup'); renderSetup();
+}
+const pickX = () => { const X = {}; for (const k in SU.picks) X[k] = SU.picks[k].key; return X; };
+// Some steps and options only make sense after earlier picks (e.g. company stars only if you came with people).
+const liveSteps = () => SCENARIOS[SU.id].setup.filter(st => !st.when || st.when(pickX()));
+const visibleOpts = st => st.opts.filter(o => !o.when || o.when(pickX()));
+function renderSetup() {
+  const steps = liveSteps(), st = steps[SU.step], opts = visibleOpts(st);
+  const short = opts.every(o => o.label.length <= 6);
+  const btns = opts.map((o, i) => `<button class="btn" data-pick="${i}"${o.soon ? ' disabled' : ''}>${o.label}${o.soon ? ' <span class="tag soon">SOON</span>' : ''}</button>`).join('');
+  $('setupBox').innerHTML = `${steps.length > 1 ? `<p class="lbl">STEP ${SU.step + 1}</p>` : ''}
+    <h2>${st.title}</h2>${st.text ? `<p>${st.text}</p>` : ''}
+    <div class="${short ? 'row' : 'stack'}">${btns}</div>
+    <div class="row"><button class="btn ghost" data-sback>${SU.step ? 'BACK' : 'MENU'}</button></div>`;
+  const b = $('setupBox').querySelector('button'); if (b) b.focus({ preventScroll:true });
+}
+$('setupBox').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !SU) return;
+  if (b.hasAttribute('data-sback')) { if (SU.step) { SU.step--; renderSetup(); } else show('title'); return; }
+  const st = liveSteps()[SU.step];
+  SU.picks[st.id] = visibleOpts(st)[+b.dataset.pick];
+  const steps = liveSteps();
+  if (++SU.step < steps.length) { renderSetup(); return; }
+  const picks = {}; for (const s2 of steps) picks[s2.id] = SU.picks[s2.id];   // drop picks from steps that no longer apply
+  newGame(SU.id, picks);
+});
+
+/* One action: fullness change (negative = it takes time, you get hungrier), then happiness fallout.
+   Returns the deltas, or null if the game ended. */
+const tempting = () => { const h = S.foods.house; return S.houseArrived && h && !h.removed && h.status !== 'ate' && h.status !== 'glutened'; };
+function act(dF, social = 0) {
+  const f0 = S.Full, p0 = S.Hap;
+  if (tempting()) dF -= 2;   // the free soup is sitting right there, and it smells amazing
+  if (SC.decay) for (const f of Object.values(S.foods)) if (f.status !== 'ate' && f.status !== 'glutened') f.A = clamp(f.A + ri(SC.decay));
+  S.Full = clamp(S.Full + dF);
+  if (dF < 0 && S.Full < 40) S.Hap -= 5;   // getting hungry makes you grumpy
+  S.Hap = clamp(S.Hap - social);
+  hud();
+  if (S.Full <= 0) { end('hangry'); return null; }
+  if (S.Hap <= 0) { end('grumpy'); return null; }
+  S.actions++;
+  if (SC.surprise && !S.houseArrived && S.actions >= S.surpriseAt) arriveHouse();
+  return { dF:S.Full - f0, dP:S.Hap - p0 };
+}
+/* The rare on-the-house food: put it on the map next to your table. */
+function arriveHouse() {
+  const x = 2, y = 4;
+  if (P.tx === x && P.ty === y) return;   // you're standing there; try again next action
+  MAP = MAP.map((r, j) => j === y ? r.slice(0, x) + 'U' + r.slice(x + 1) : r);
+  rects.U = { x0:x, y0:y, x1:x, y1:y };
+  S.houseArrived = true;
+  flash('Your server sets down soup for the table, on the house, because they know your friend. It smells amazing.', 6000, true);
+}
+const deltaNote = d => [d.dF ? `Fullness ${sign(d.dF)}` : '', d.dP ? `Happy ${sign(d.dP)}` : ''].filter(Boolean).join(' · ');
+
+/* Happiness cost of the next question at this food: the first is free, then it wears on you. */
+const socialMult = () => SC.socialMult ?? 1;
+const qCost = (f, q) => { const t = SC.qcost; return t[Math.min(Object.keys(f.ans).length, t.length - 1)] + Math.round((q.social || 0) * socialMult()); };
+const awk = q => q.social && socialMult() > 0 ? '<span class="tag">AWKWARD</span>' : '';
+const qOpts = q => q.tier ? [...(q.extra || []), ...TIERS] : q.opts;
+
+/* ---------- HUD ---------- */
+const meterColor = (v, invert) => {
+  const bad = invert ? v >= 85 : v < 30, warn = invert ? v > 60 : v < 60;
+  return bad ? 'var(--bad)' : warn ? 'var(--warn)' : 'var(--good)';
+};
+function hud() {
+  $('fBar').style.width = S.Full + '%'; $('fBar').style.backgroundColor = meterColor(S.Full, false); $('fNum').textContent = S.Full;
+  $('pBar').style.width = S.Hap + '%'; $('pBar').style.backgroundColor = meterColor(S.Hap, false); $('pNum').textContent = S.Hap;
+  if (SC.snack.unlimited) { $('pips').textContent = 'pantry, all you want'; $('sNum').textContent = ''; return; }
+  const total = lastSnacks;
+  $('pips').innerHTML = total ? Array.from({ length:total }, (_, i) => `<i class="${i < S.snacks ? '' : 'gone'}"></i>`).join('') : 'none packed';
+  $('sNum').textContent = total ? `${S.snacks}/${total}` : '';
+}
+let flashSticky = false, flashAt = 0;
+function flash(t, ms = 3200, sticky = false) { flashMsg = t; flashAt = performance.now(); flashUntil = flashAt + ms; flashSticky = sticky; renderMsg(); }
+let lastMsg = '';
+function renderMsg() {
+  let h;
+  if (dlg) h = '';
+  else if (flashMsg && (flashSticky || performance.now() < flashUntil)) h = flashMsg;
+  else if (target) h = `<b>A:</b> ${target.kind === 'npc' ? (SC.npc.prompt || 'Talk') : target.kind === 'buddy' ? SC.buddy.prompt : SC.prompts[target.kind]}`;
+  else h = 'Walk up to something and press <b>A</b>.';
+  if (h !== lastMsg) { $('msg').innerHTML = h; lastMsg = h; }
+}
+
+/* ---------- Screens ---------- */
+function show(id) { for (const s of ['title','setup','play','end']) $(s).hidden = s !== id; mode = id; window.scrollTo(0, 0); }
+$('pickParty').onclick = () => startSetup('party');
+$('pickHome').onclick = () => startSetup('home');
+$('pickRest').onclick = () => startSetup('restaurant');
+$('quit').onclick = () => { closeDialog(); held = queued = null; show('title'); };
+
+/* ---------- Dialogs ---------- */
+const D = $('dialog');
+function openDialog() { flashSticky = false; flashMsg = null; D.hidden = false; $('pad').hidden = true; held = queued = null; renderMsg(); }
+function closeDialog() { dlg = null; D.hidden = true; D.innerHTML = ''; $('pad').hidden = false; renderMsg(); }
+function focusFirst() { const b = D.querySelector('button:not([disabled])'); if (b) b.focus({ preventScroll:true }); D.scrollIntoView({ block:'nearest' }); }
+
+function certMeter(c) {
+  return `<div class="cert"><span class="lbl">CERTAINTY</span><div class="bar"><i style="width:${c}%;background-color:${meterColor(c,false)}"></i></div><span class="num">${c}</span></div>`;
+}
+
+function interact() {
+  if (mode !== 'play' || dlg || P.moving || !target) return;
+  const k = target.kind;
+  S.visits[visitKey(k)] = (S.visits[visitKey(k)] || 0) + 1;
+  if ((k === 'npc' || k === 'host' || k === 'buddy') && SC.people) {
+    // host = party host or restaurant server; guest = party guest;
+    // friend = who you came with, 4–5★ or Marcus (asks for you); company = who you came with, 1–3★ (doesn't)
+    const who = k === 'host' ? 'host' : k === 'npc' ? 'guest' : SC.buddy.helper ? 'friend' : 'company';
+    dlg = { kind:'person', who, note:'' }; openDialog(); renderPerson(); return;
+  }
+  if (k === 'npc') {
+    const q = pick(SC.npc.quips), dP = Array.isArray(q.dP) ? ri(q.dP) : q.dP, d = act(0, -dP); if (!d) return;
+    const hp = d.dP === 0 && dP > 0 ? 'Happy is already full' : `Happy ${sign(d.dP)}`;
+    flash(`${SC.npc.name}: ${q.t} <b>${hp}</b>`); return;
+  }
+  if (k === 'door') { dlg = { kind:'door' }; openDialog(); renderDoor(); return; }
+  if (k === 'snacks') {
+    const d = act(-3); if (!d) return;
+    dlg = { kind:'snacks', note:`${SC.snack.approach} ${deltaNote(d)}` }; openDialog(); renderSnacks(); return;
+  }
+  if (k === 'menu') { dlg = { kind:'menu' }; openDialog(); renderMenu(); return; }
+  openFood(k);
+}
+
+/* Names used in S.visits: people get a role name instead of 'npc'. */
+function visitKey(kind) {
+  if (kind === 'npc') return SC.id === 'party' ? 'guest' : 'marcus';   // home: Marcus
+  if (kind === 'buddy') return S && S.setup.who === 'marcus' ? 'marcus' : SC.buddy && SC.buddy.helper ? 'friend' : 'company';
+  if (kind === 'host') return SC.id === 'party' ? 'host' : 'server';
+  return kind;
+}
+
+/* Walk up to (or pick from the menu) one food. */
+function openFood(k) {
+  const f = S.foods[k];
+  if (f.removed) { flash('Your server already took that back to the kitchen.'); return; }
+  if (f.status === 'ate') { flash('You already ate that.'); return; }
+  const back = f.status === 'walked';
+  const d = act(-3); if (!d) return;
+  f.status = null; f.visited = true;
+  dlg = { kind:'food', id:k, sub:null, stage: back ? 'look' : 'first',
+          note: back ? `You come back for another look.${SC.backNote ? ' ' + SC.backNote : ''} ${deltaNote(d)}` : `You walk over. ${deltaNote(d)}` };
+  openDialog(); renderFood();
+}
+
+function renderFood() {
+  const F = SC.foods[dlg.id], f = S.foods[dlg.id];
+  let h = `<h2>${F.name}</h2><p class="blurb">${val(F.blurb)}</p>${certMeter(f.C)}<p class="note">${dlg.note || ''}</p>`;
+  if (dlg.stage === 'first') {
+    h += `<p>Gut check before you start asking around?</p>
+      <div class="row">${val(F.trustEat) ? `<button class="btn go" data-trust>${val(F.trustEat).label}</button>` : ''}<button class="btn" data-look>INVESTIGATE</button><button class="btn stop" data-nope>THAT'S A NO FROM ME, DOG</button></div>`;
+  } else if (dlg.sub) {
+    const q = F.qs.find(q => q.id === dlg.sub);
+    h += `<p class="ask">${q.text}${q.tier ? '<span class="tag">TRUST</span>' : ''}${awk(q)}</p>
+      <div class="stack">${qOpts(q).map((o, i) => `<button class="btn" data-opt="${i}">${o.label}</button>`).join('')}</div>
+      <div class="row"><button class="btn ghost" data-back>Never mind</button></div>`;
+  } else {
+    const n = Object.keys(f.ans).length;
+    const g = SC.qGuide || ['You start running through the usual list in your head…', 'Every question past the first wears on you a little more.'];
+    h += `<p class="muted">${n ? g[1] : g[0]}</p>
+      <div class="stack">${F.qs.map(q => {
+      const a = f.ans[q.id], cost = qCost(f, q);
+      return a ? `<div class="answered"><span>${q.text}</span><b>${a.label}</b></div>`
+           : q.ask ? `<div class="answered need"><span>${q.text}</span><b>Ask someone</b></div>`
+           : `<button class="btn" data-q="${q.id}">${q.text}${awk(q)}${cost ? `<span class="tag">HAPPY −${cost}</span>` : ''}</button>`;
+    }).join('')}</div>
+      <div class="row"><button class="btn go" data-eat>EAT IT</button>${F.qs.some(q => q.ask && !f.ans[q.id]) ? '<button class="btn" data-find>FIND SOMEONE WHO KNOWS</button>' : ''}<button class="btn stop" data-walk>WALK AWAY</button></div>`;
+  }
+  D.innerHTML = h; focusFirst();
+}
+
+/* ---------- Asking people ---------- */
+/* Who actually answers when `who` is asked about this food (null = they can't).
+   Only whoever made your party plate can answer for it. */
+function answererFor(who, fid) {
+  const plate = SC.plateBy && fid === 'setaside';
+  if (who === 'host') return plate && SC.plateBy !== 'host' ? null : 'host';
+  if (who === 'guest') return plate ? null : 'guest';
+  if (plate && SC.plateBy === 'buddy') return 'buddy';                       // they made it, so they know
+  if (who === 'friend') return SC.hostHere ? 'host' : plate ? null : 'guest';  // they ask around for you
+  return null;                                                                // 1–3★ company won't ask for you
+}
+function openAsks(who) {
+  const asks = [], blocked = new Set();
+  for (const fid in SC.foods) {
+    const F = SC.foods[fid], f = S.foods[fid];
+    if (F.surprise && !S.houseArrived) continue;
+    if (f.removed || f.status === 'ate' || f.status === 'glutened') continue;
+    if (!S.visits[fid]) continue;   // only ask about food you've actually seen
+    for (const q of F.qs) if (q.ask && !f.ans[q.id]) {
+      const ans = answererFor(who, fid);
+      if (ans) asks.push({ fid, q, ans }); else blocked.add(fid);
+    }
+  }
+  return { asks, blocked };
+}
+function askCost(who, f, ans) {
+  if (who === 'friend' && ans !== 'buddy') return [0, 0];  // they ask for you: no social cost
+  if (f.asks === 0) return [0, 0];                         // first ask about each food is free
+  const m = socialMult();
+  if (ans === 'buddy') { const c = SC.buddy.helper ? 0 : COMPANY.plateCost[SC.cstars - 1]; return [c, c]; }
+  if (ans === 'host') { const [lo, hi] = SC.people.hostCost[SC.stars - 1]; return [Math.round(lo * m), Math.round(hi * m)]; }
+  const c = Math.round(Math.max(0, SC.people.otherCost[SC.stars - 1] - S.otherDiscount) * m);
+  return [c, c];
+}
+const costTag = ([lo, hi]) => hi ? `<span class="tag">HAPPY −${lo === hi ? hi : lo + '–' + hi}</span>` : '';
+const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+
+function renderPerson() {
+  const who = dlg.who, pp = SC.people, bud = SC.buddy, rest = SC.id === 'restaurant';
+  const { asks, blocked } = openAsks(who);
+  dlg.asks = asks;
+  const title = who === 'host' ? (pp.hostTitle || 'THE HOST') : who === 'guest' ? 'A GUEST' : bud.name.toUpperCase();
+  let blurb = who === 'host' ? (pp.hostBlurb || `Your ${'★'.repeat(SC.stars)} host.`)
+            : who === 'guest' ? 'Someone at the party, plate in hand.'
+            : who === 'friend' ? (rest ? "They'll ask your server for you. No problem, no awkwardness." : "They'll ask around for you. No awkwardness.")
+            : rest ? "They don't know, and they're not going to ask." : "They came with you, but they're not going to ask around for you.";
+  if ((who === 'friend' || who === 'company') && SC.plateBy === 'buddy') blurb += SC.plateMaker === 'Marcus' ? ' He made your plate, so he can tell you about it.' : ' They made your plate, so they can tell you about it.';
+  let h = `<h2>${title}</h2><p class="blurb">${blurb}</p><p class="note">${dlg.note || ''}</p>`;
+  const plateBlocked = blocked.has('setaside') && SC.plateBy;
+  const blockNote = !plateBlocked ? ''
+    : who === 'guest' ? "They didn't make your plate, so they can't tell you about it."
+    : who === 'host' ? `${cap(SC.plateMaker)} made your plate, so ask ${SC.plateMaker === 'Marcus' ? 'him' : 'them'} about it.`
+    : who === 'friend' ? "They'd ask the host about your plate, but the host is nowhere to be found." : '';
+  if (asks.length) h += `<p class="muted">${who === 'friend' && rest ? 'Will you ask about:' : "Ask about something you couldn't check for yourself:"}</p>
+       <div class="stack">${asks.map((a, i) => `<button class="btn" data-ask="${i}">${SC.foods[a.fid].short}: ${a.q.text}${costTag(askCost(who, S.foods[a.fid], a.ans))}</button>`).join('')}</div>`;
+  else if (who !== 'company' && !blockNote) h += `<p class="muted">${Object.keys(SC.foods).some(id => S.visits[id]) ? "You've asked about everything you've seen so far." : "You haven't looked at any of the food yet, so there's nothing to ask about."}</p>`;
+  if (blockNote) h += `<p class="muted">${blockNote}</p>`;
+  h += `<div class="row"><button class="btn" data-chat>JUST CHAT</button><button class="btn ghost" data-close>WALK AWAY</button></div>`;
+  D.innerHTML = h; focusFirst();
+}
+
+function personClick(b) {
+  const who = dlg.who, pp = SC.people, i = SC.stars - 1, bud = SC.buddy;
+  if (b.hasAttribute('data-chat')) {
+    let line;
+    if (who === 'guest' && pp.kindGuest && !S.kindGuest && Math.random() < pp.kindChance) { line = pick(pp.kindGuest); S.kindGuest = true; }   // rare: a guest who gets it
+    else line = who === 'host' ? pick(pp.hostLines[i]) : who === 'guest' ? pick(SC.npc.quips) : pick(bud.quips);
+    const lp = Array.isArray(line.dP) ? ri(line.dP) : (line.dP || 0);
+    const d = act(0, -lp); if (!d) return;
+    dlg.note = `${line.t} ${d.dP ? `Happy ${sign(d.dP)}` : lp > 0 ? 'Happy is already full' : ''}`;
+    renderPerson(); return;
+  }
+  if (b.dataset.ask == null) return;
+  const { fid, q, ans:answerer } = dlg.asks[+b.dataset.ask], f = S.foods[fid], F = SC.foods[fid];
+  const viaFriend = who === 'friend' && answerer !== 'buddy';   // a friend asks the server/host/a guest for you
+  const by = viaFriend ? `${bud.name} asks for you. ` : '';
+  const whoName = answerer === 'host' ? (pp.hostWho || 'the host') : answerer === 'buddy' ? SC.plateMaker : 'a guest';
+  f.visited = true;
+  // Do they even try to help? Whoever made your plate always answers; a friend gets people to try harder.
+  const helpP = answerer === 'buddy' ? 1
+              : viaFriend ? (answerer === 'host' ? Math.max(pp.helps.host[i], 0.95) : Math.min(0.95, pp.helps.guest[i] + 0.2))
+              : pp.helps[answerer][i];
+  if (Math.random() >= helpP) {
+    const line = answerer === 'host' ? pick(pp.unhelpHost) : pick(SC.npc.quips);
+    const d = act(-5, viaFriend ? 0 : 4); if (!d) return;
+    dlg.note = `${by}${line.t} No real answer. ${deltaNote(d)}`; renderPerson(); return;
+  }
+  // They help, and they pick the answer: usually the truth, more often when they're more trustworthy.
+  const truthKey = f.truth[q.id], good = q.truths[0].key;
+  let say = truthKey;
+  const acc = answerer === 'buddy' ? SC.plateAcc
+            : answerer === 'host' ? Math.min(0.98, pp.accurate.host[i] + (SC.serverAccBonus || 0))
+            : pp.accurate[answerer][i];
+  if (Math.random() >= acc) say = truthKey === good ? 'u' : (Math.random() < 0.7 ? good : 'u');
+  const rep = q.reports[say];
+  const dc = rep.c + (who === 'host' ? ri(pp.hostBonus[i]) : 0);
+  const d = act(-5, ri(askCost(who, f, answerer))); if (!d) return;
+  f.C = clamp(f.C + dc); f.asks++; S.asked++;
+  if (f.status !== 'ate') f.Cat = f.C;
+  const label = answerer === 'guest' ? 'Guest' : answerer === 'buddy' ? cap(SC.plateMaker) : (pp.hostShort || 'Host');
+  f.ans[q.id] = { key:say, label:`${label}: ${rep.say}` };
+  f.reports.push({ lead: viaFriend ? `${bud.name} asked ${whoName} for you:` : `You asked ${whoName}:`,
+                   q:q.text, said:rep.say, unsure: say === 'u', honest: say === truthKey,
+                   fact: val(q.truths.find(t => t.key === truthKey).fact) });
+  let extra = '';
+  if (who === 'host' && dc > 0) {
+    const disc = ri(pp.discount[i]);
+    if (disc) { S.otherDiscount += disc; extra = ` Asking guests got ${disc} cheaper.`; }
+  }
+  if (q.removes && say !== good) { f.removed = true; f.status = 'walked'; f.how = 'removed'; extra += ' They take it back to the kitchen.'; }
+  if (rep.care) {   // the server catches it and takes care of you
+    S.Hap = clamp(S.Hap + 6); hud();
+    for (const [id2, g] of Object.entries(S.foods)) if (id2 !== fid && g.status !== 'ate') { g.C = clamp(g.C + 5); if (g.status) g.Cat = g.C; }
+    extra += ' Happy +6. Now the whole staff knows, and everything else feels a little safer (certainty +5).';
+  }
+  dlg.note = `${by}${F.short}: ${rep.say} Certainty ${sign(dc)} · ${deltaNote(d)}${extra}`;
+  renderPerson();
+}
+
+/* Party: where to go to ask about this food. Only whoever made your plate can answer for it. */
+function partyFindMsg(fid) {
+  if (fid === 'setaside') return SC.plateBy === 'buddy' ? `Only whoever made your plate can tell you about it. That's ${SC.plateMaker}.`
+    : SC.hostHere ? 'The host made your plate. Go find them.' : 'The host made your plate, and the host is nowhere to be found.';
+  const help = SC.buddy && SC.buddy.helper ? ` Or have ${SC.buddy.name === 'Marcus' ? 'Marcus' : SC.buddy.name.toLowerCase()} ask around for you.` : '';
+  return (SC.hostHere ? 'You go looking for someone who knows. The host or a guest might.'
+                      : "You go looking for someone who knows. The host is nowhere to be found, so it'll have to be a guest.") + help;
+}
+
+/* The restaurant menu: pick which dish to look at. */
+function renderMenu() {
+  D.innerHTML = `<h2>THE MENU</h2><p class="blurb">You flip through it, looking for what you can actually order.</p>
+    <div class="stack">${SC.menu.map(id => { const f = S.foods[id];
+      return `<button class="btn" data-dish="${id}" ${f.status === 'ate' ? 'disabled' : ''}>${SC.foods[id].name}${f.status === 'ate' ? ' <span class="tag soon">ATE IT</span>' : ''}</button>`; }).join('')}</div>
+    <div class="row"><button class="btn ghost" data-close>CLOSE THE MENU</button></div>`;
+  focusFirst();
+}
+
+function renderSnacks() {
+  const m = SC.snack, can = m.unlimited || S.snacks > 0;
+  D.innerHTML = `<h2>${m.title}</h2>
+    <p class="blurb">${m.blurb}</p>
+    ${m.unlimited ? '' : `<p>Snacks left: <b class="num" style="width:auto">${S.snacks}</b></p>`}
+    <p class="note">${dlg.note || ''}</p>
+    <div class="row"><button class="btn go" data-snack ${can ? '' : 'disabled'}>${m.eat}</button><button class="btn ghost" data-close>${m.close}</button></div>`;
+  focusFirst();
+}
+
+function renderDoor() {
+  const eaten = Object.values(S.foods).filter(f => f.status === 'ate').length;
+  D.innerHTML = `<h2>${SC.door.title}</h2>
+    <p>Fullness ${S.Full}, happy ${S.Hap}. You ate ${eaten ? eaten + ' thing' + (eaten > 1 ? 's' : '') : 'nothing'}${S.snacksEaten ? `, plus ${S.snacksEaten} snack${S.snacksEaten > 1 ? 's' : ''}` : ''}.</p>
+    <div class="row"><button class="btn stop" data-leave>${SC.door.go}</button><button class="btn ghost" data-close>${SC.door.stay}</button></div>`;
+  focusFirst();
+}
+
+D.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !dlg) return;
+  if (b.hasAttribute('data-close')) { closeDialog(); return; }
+  if (b.hasAttribute('data-leave')) { closeDialog(); end(null); return; }
+  if (b.hasAttribute('data-snack')) {
+    const m = SC.snack;
+    if (!m.unlimited) S.snacks--;
+    S.snacksEaten++;
+    S.Full = clamp(S.Full + 20); S.Hap = clamp(S.Hap - m.hap); hud();
+    if (S.Hap <= 0) { closeDialog(); end('grumpy'); return; }
+    dlg.note = m.note; renderSnacks(); return;
+  }
+  if (dlg.kind === 'person') { personClick(b); return; }
+  if (dlg.kind === 'menu' && b.dataset.dish) { const id = b.dataset.dish; S.visits[id] = (S.visits[id] || 0) + 1; closeDialog(); openFood(id); return; }
+  if (dlg.kind !== 'food') return;
+  const F = SC.foods[dlg.id], f = S.foods[dlg.id];
+  if (b.hasAttribute('data-look')) { dlg.stage = 'look'; dlg.note = ''; renderFood(); return; }
+  if (b.hasAttribute('data-find')) {
+    f.Cat = f.C; f.status = 'walked'; f.how = 'find'; const fid = dlg.id; closeDialog();
+    flash(SC.people.findMsg ? val(SC.people.findMsg) : partyFindMsg(fid), 4200);
+    return;
+  }
+  if (b.hasAttribute('data-nope')) {
+    f.Cat = f.C; f.status = 'walked'; f.how = 'walk'; closeDialog();
+    flash('Nope. You keep walking. (You can come back if you get desperate.)'); return;
+  }
+  if (b.dataset.q) { dlg.sub = b.dataset.q; dlg.note = ''; renderFood(); return; }
+  if (b.hasAttribute('data-back')) { dlg.sub = null; renderFood(); return; }
+  if (b.dataset.opt != null) {
+    const q = F.qs.find(q => q.id === dlg.sub), o = qOpts(q)[+b.dataset.opt];
+    const d = act(-5, qCost(f, q)); if (!d) return;
+    f.C = clamp(f.C + o.c);
+    f.A = clamp(f.A + o.a + ri(o.r || [0,0]));
+    f.ans[q.id] = { key:o.key, label:o.label }; S.asked++;
+    dlg.note = `Certainty ${sign(o.c)} · ${deltaNote(d)}`; dlg.sub = null; renderFood(); return;
+  }
+  if (b.hasAttribute('data-trust')) f.C = clamp(f.C + val(F.trustEat).c);
+  if (b.hasAttribute('data-eat') || b.hasAttribute('data-trust')) {
+    f.Cat = f.C;
+    if (Math.random() * 100 < f.A) { f.status = 'glutened'; const gid = dlg.id; closeDialog(); end('glutened', gid); return; }
+    f.status = 'ate'; S.Full = clamp(S.Full + F.fill); hud(); closeDialog();
+    flash(`You eat. Fullness +${F.fill}. So far, so good.`, 3200, true); return;
+  }
+  if (b.hasAttribute('data-walk')) {
+    f.Cat = f.C; f.status = 'walked'; f.how = 'walk'; closeDialog();
+    const d = act(-3); if (!d) return;
+    flash(`You walk away. Still hungry. You can come back if you change your mind. ${deltaNote(d)}`, 4200);
+  }
+});
+
+/* ---------- End & reveal ---------- */
+function end(kind, culprit) {
+  if (!kind) kind = (S.Full >= 60 && S.Hap >= 60) ? 'safe' : 'thread';
+  closeDialog();
+  const cf = culprit ? S.foods[culprit] : Object.values(S.foods).find(f => f.status === 'glutened');
+  const E = {
+    glutened:{ t:'GLUTENED', c:'var(--bad)', l: cf && cf.Cat >= 70 ? "You were pretty sure. That's the part that stings." : 'You were hungry enough to take the chance.' },
+    hangry:{ t:'HANGRY', c:'var(--warn)', l:'Nothing made you sick, because nothing made it to your mouth. You ran out of time figuring it out.' },
+    grumpy:{ t:'MAX GRUMPY', c:'var(--warn)', l:"Nothing you ate made you sick. You also barely ate, and you're done with everyone." },
+    thread:{ t:'HANGING BY A THREAD', c:'var(--accent)', l:'You made it through. Hungry and a little frayed, but you made it.' },
+    safe:{ t:'SAFE', c:'var(--good)', l:'You ate, you feel fine, and you only had to interrogate a couple of people.' },
+  }[kind];
+  if (SC.endText[kind]) E.l = kind === 'glutened' ? `${val(SC.endText[kind])} ${E.l}` : val(SC.endText[kind]);
+
+  const ids = Object.keys(SC.foods).filter(id => !SC.foods[id].surprise || S.houseArrived);
+  const skipped = ids.filter(id => !S.foods[id].visited).map(id => SC.foods[id].name);
+  const cards = ids.filter(id => S.foods[id].visited).map(id => {
+    const F = SC.foods[id], f = S.foods[id];
+    const matches = F.secrets.filter(s => s.when(f.ans, f, S.setup));
+    // A specific story only when one applies; otherwise the risk came from something nobody could name.
+    const secret = matches.length > 1 ? val(pick(matches.slice(0, -1)).text)
+                 : "Nothing you asked about was the problem. The risk was in what nobody could tell you.";
+    let did, line;
+    if (f.status === 'glutened') { did = `You ate it at certainty ${f.Cat}.`; line = `<p class="secret"><em>What got you:</em> ${secret}</p>`; }
+    else if (f.status === 'ate') {
+      did = `You ate it at certainty ${f.Cat}.`;
+      line = f.A >= 15 ? `<p class="secret"><em>Close call:</em> ${secret}</p>`
+                       : `<p class="secret"><em>What actually happened:</em> ${val(matches[matches.length - 1].text)}</p>`;
+    }
+    else {
+      did = f.how === 'removed' ? `Your server took it back to the kitchen. Certainty ended at ${f.C}.`
+          : f.asks && (f.how === 'find' || !f.status) ? `You asked around but never ate it. Certainty ended at ${f.C}.`
+          : f.status === 'walked' ? `You walked away at certainty ${f.Cat}.` : `You were still deciding, at certainty ${f.C}.`;
+      line = f.A >= 25 ? `<p class="secret"><em>Good call:</em> ${secret}</p>` : `<p class="secret"><em>It was probably fine.</em> You had no way to know that.</p>`;
+    }
+    return `<div class="card"><h3>${F.name}</h3><p>${did}</p>
+      <div class="pair"><span>Certainty<b>${f.Cat ?? f.C}</b></span><span>Actual risk<b style="color:${f.A >= 25 ? 'var(--bad)' : f.A >= 12 ? 'var(--warn)' : 'var(--good)'}">${f.A}%</b></span><span>Questions asked<b>${Object.keys(f.ans).length}</b></span></div>
+      ${SC.decay && f.A > f.A0 ? `<p class="muted">Risk when you walked in: ${f.A0}%. It climbed to ${f.A}% while it sat out.</p>` : ''}
+      ${(f.reports || []).map(r => `<p class="told">${r.lead || `You asked ${r.who}:`} ${r.q} ${r.unsure ? 'They weren\'t sure.' : `They said ${r.said}`}
+        ${r.honest ? '<b class="ok">That was true.</b>' : `<b class="lie">Actually: ${r.fact}</b>`}</p>`).join('')}
+      ${line}</div>`;
+  }).join('');
+
+  $('endBox').innerHTML = `<div class="big" style="color:${E.c}">${E.t}</div><p>${E.l}</p>
+    <div class="stats"><span>Fullness<b>${S.Full}</b></span><span>Happy<b>${S.Hap}</b></span><span>Questions<b>${S.asked}</b></span><span>Snacks<b>${S.snacksEaten}</b></span></div>
+    <h2>WHAT WAS ACTUALLY GOING ON</h2>${cards || `<p class="muted">You didn't look into anything this time.</p>`}
+    ${skipped.length ? `<h2>OPTIONS YOU DIDN'T EXPLORE</h2><ul class="skipped">${skipped.map(n => `<li>${n}</li>`).join('')}</ul>` : ''}
+    <div class="row"><button class="btn go" id="menu">RETURN TO MENU</button></div>`;
+  show('end');
+  $('menu').onclick = () => show('title');
+  $('menu').focus({ preventScroll:true });
+}
+
+/* ---------- Input ---------- */
+const KEYS = { ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right', w:'up', s:'down', a:'left', d:'right', W:'up', S:'down', A:'left', D:'right' };
+addEventListener('keydown', e => {
+  if (mode !== 'play' || dlg) return;
+  if (KEYS[e.key]) { e.preventDefault(); held = queued = KEYS[e.key]; }
+  else if (e.key === ' ' || e.key === 'Enter' || e.key === 'z') { e.preventDefault(); interact(); }
+});
+addEventListener('keyup', e => { if (KEYS[e.key] === held) held = null; });
+document.querySelectorAll('[data-dir]').forEach(b => {
+  b.addEventListener('pointerdown', e => { e.preventDefault(); held = queued = b.dataset.dir; });
+  for (const ev of ['pointerup','pointerleave','pointercancel']) b.addEventListener(ev, () => { if (held === b.dataset.dir) held = null; });
+  b.addEventListener('click', e => { if (e.detail === 0) queued = b.dataset.dir; });
+});
+$('aBtn').onclick = interact;
+
+/* ---------- World ---------- */
+const STEP = { up:[0,-1], down:[0,1], left:[-1,0], right:[1,0] };
+const solid = (x, y) => x < 0 || y < 0 || x > 11 || y > 8 || MAP[y][x] !== '.';
+
+function findTarget() {
+  const order = [P.dir, ...Object.keys(STEP).filter(d => d !== P.dir)];
+  for (const d of order) {
+    const x = P.tx + STEP[d][0], y = P.ty + STEP[d][1];
+    if (x < 0 || y < 0 || x > 11 || y > 8) continue;
+    const ch = MAP[y][x];
+    if (SC.obj[ch]) return { kind:SC.obj[ch], ch, x, y };
+  }
+  return null;
+}
+
+function update() {
+  if (mode !== 'play' || dlg) return;
+  if (P.moving) {
+    P.px += Math.sign(P.toX - P.px) * 2; P.py += Math.sign(P.toY - P.py) * 2;
+    if (P.px === P.toX && P.py === P.toY) { P.moving = false; target = findTarget(); }
+    return;
+  }
+  const dir = held || queued; queued = null;
+  if (dir) {
+    P.dir = dir;
+    const nx = P.tx + STEP[dir][0], ny = P.ty + STEP[dir][1];
+    if (flashSticky && performance.now() - flashAt > 1500) { flashSticky = false; flashMsg = null; }
+    if (!solid(nx, ny)) { P.tx = nx; P.ty = ny; P.toX = nx * 16; P.toY = ny * 16; P.moving = true; target = null; }
+    else target = findTarget();
+  } else target = findTarget();
+}
+
+/* ---------- Drawing ---------- */
+const cv = $('cv'), ctx = cv.getContext('2d');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const px = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
+const SPR = [
+  '...hhhh...','..hhhhhh..','..hssssh..','..sesses..','..hssssh..','...ssss...','..cccccc..',
+  '.sccccccs.','.sccccccs.','..cccccc..','..pppppp..','..pp..pp..','..pp..pp..','.bbb..bbb.'];
+const PAL_ME = { h:'#2e1a10', s:'#f1c7a0', e:'#14112a', c:'#ff7a1a', p:'#3a4ea8', b:'#14112a' };   // you, in orange
+const PAL_HOST = { h:'#2a1a10', s:'#c98a5e', e:'#14112a', c:'#ff6ec7', p:'#3d3470', b:'#14112a' }; // party host, with a party hat
+const PAL_SERVER = { h:'#14112a', s:'#e3b08a', e:'#14112a', c:'#14112a', p:'#2a2a35', b:'#14112a' }; // restaurant server, black uniform
+const PALS = [
+  { h:'#e8d16a', s:'#f3cfae', e:'#14112a', c:'#5fd068', p:'#2b2350', b:'#14112a' },
+  { h:'#1e1a2e', s:'#a8704a', e:'#14112a', c:'#ff8a3d', p:'#3d3470', b:'#14112a' },
+  { h:'#b8b4c8', s:'#e9b48a', e:'#14112a', c:'#4dc3ff', p:'#5a3d2a', b:'#14112a' },
+  { h:'#3b2a1e', s:'#e3b08a', e:'#14112a', c:'#7b3fd1', p:'#2b2350', b:'#14112a', beard:'#3b2a1e' }, // Marcus: royal purple, beard
+];
+function sprite(x, y, pal, bob) {
+  px(x + 2, y + 14, 6, 1, 'rgba(0,0,0,.3)');
+  for (let r = 0; r < 14; r++) for (let c = 0; c < 10; c++) {
+    const ch = SPR[r][c]; if (ch !== '.') px(x + c, y + r + bob, 1, 1, pal[ch]);
+  }
+}
+function drawBottom(wall, dark) {
+  px(0, 128, 192, 16, wall); px(0, 128, 192, 2, dark);
+  px(82, 129, 12, 15, '#6b3f22'); px(83, 130, 10, 13, '#7f4b2a'); px(90, 137, 2, 2, '#ffcc3d');
+  px(82, 122, 12, 5, '#b8423a'); px(83, 123, 10, 1, '#d8665c');
+}
+const LIGHTS = ['#ff4d6d','#ffcc3d','#5fd068','#4dc3ff'];
+
+SCENARIOS.party.draw = () => {
+  for (let y = 1; y < 8; y++) for (let x = 0; x < 12; x++) {
+    const X = x * 16, Y = y * 16; px(X, Y, 16, 16, '#9c6b45');
+    for (let i = 0; i < 4; i++) { px(X, Y + i * 4 + 3, 16, 1, '#7d5235'); px(X + ((y * 5 + i * 7 + x * 3) % 16), Y + i * 4, 1, 3, '#7d5235'); }
+  }
+  px(0, 0, 192, 16, '#3d3470'); px(0, 0, 192, 2, '#544a92'); px(0, 13, 192, 3, '#2a2350');
+  px(80, 2, 32, 10, '#e6e0f5'); px(82, 4, 13, 6, '#2b3a7a'); px(97, 4, 13, 6, '#2b3a7a'); px(86, 6, 1, 1, '#fff'); px(104, 5, 1, 1, '#fff');
+  px(0, 1, 192, 1, '#1a1530');
+  const tw = reduce ? 0 : (frame >> 5) & 1;
+  for (let i = 0, x = 3; x < 192; x += 8, i++) px(x, 2, 2, 2, LIGHTS[(i + tw) % 4]);
+  drawBottom('#3d3470', '#2a2350');
+  px(52, 52, 72, 40, '#2f6f7a'); px(55, 55, 66, 1, '#ffcc3d'); px(55, 88, 66, 1, '#ffcc3d'); px(55, 55, 1, 34, '#ffcc3d'); px(120, 55, 1, 34, '#ffcc3d');
+  px(0, 17, 48, 12, '#f4eedc');
+  for (let i = 1; i < 48; i += 4) px(i, 17, 2, 12, 'rgba(224,74,90,.35)');
+  for (let j = 18; j < 29; j += 4) px(0, j, 48, 2, 'rgba(224,74,90,.35)');
+  px(0, 29, 48, 3, '#c0394f');
+  px(3, 21, 12, 5, '#4dc3ff'); px(4, 19, 10, 2, '#ffcc3d'); px(6, 17, 2, 2, '#ffcc3d'); px(10, 18, 2, 2, '#e2b26f');
+  px(18, 21, 8, 5, '#e6e0f5'); px(19, 20, 6, 2, '#5fd068'); px(28, 21, 8, 5, '#e6e0f5'); px(29, 20, 6, 2, '#e8c99b');
+  px(38, 24, 8, 3, '#d9a560'); px(39, 21, 6, 3, '#e2b26f'); px(40, 18, 4, 3, '#d9a560');
+  px(128, 16, 48, 10, '#c9c4de'); px(128, 16, 48, 1, '#e6e0f5'); px(128, 26, 48, 6, '#7c7699');
+  px(131, 20, 11, 5, '#a8642f'); px(132, 18, 4, 3, '#e2b26f'); px(137, 17, 4, 4, '#d9a560');
+  px(146, 21, 12, 3, '#ffffff'); px(147, 18, 10, 4, '#cfd6e0'); px(149, 17, 6, 1, '#e6eef7'); px(157, 18, 4, 4, '#ffe066');
+  px(163, 18, 4, 6, '#ff4d6d'); px(168, 19, 4, 5, '#4dc3ff');
+  px(3, 86, 10, 9, '#4d7cff'); px(5, 82, 1, 4, '#2b3a7a'); px(10, 82, 1, 4, '#2b3a7a'); px(5, 82, 6, 1, '#2b3a7a'); px(6, 89, 4, 3, '#ffcc3d');
+  px(64, 64, 48, 7, '#8c2f4b'); px(64, 71, 48, 6, '#b0405f'); px(64, 66, 4, 11, '#6e2239'); px(108, 66, 4, 11, '#6e2239');
+  px(80, 71, 1, 6, '#8c2f4b'); px(96, 71, 1, 6, '#8c2f4b'); px(66, 77, 2, 2, '#2a1a10'); px(108, 77, 2, 2, '#2a1a10');
+};
+
+SCENARIOS.home.draw = () => {
+  // checkered kitchen floor
+  for (let y = 16; y < 128; y += 8) for (let x = 0; x < 192; x += 8) px(x, y, 8, 8, ((x + y) / 8) % 2 ? '#d9cfb8' : '#c4b89c');
+  // sage wall, sunset window, clock
+  px(0, 0, 192, 16, '#2f5a4f'); px(0, 0, 192, 2, '#3f7364'); px(0, 13, 192, 3, '#22423a');
+  px(96, 2, 32, 10, '#f4eedc'); px(98, 4, 13, 6, '#ff9a5a'); px(113, 4, 13, 6, '#ff9a5a'); px(98, 7, 13, 3, '#c0567a'); px(113, 7, 13, 3, '#c0567a');
+  px(168, 3, 9, 9, '#f4eedc'); px(172, 5, 1, 4, '#14112a'); px(172, 8, 3, 1, '#14112a');
+  drawBottom('#2f5a4f', '#22423a');
+  // stove counter (Marcus's dinner): colander, stove + pot, butter dish
+  px(0, 16, 48, 9, '#c98a4b'); px(0, 16, 48, 1, '#e2b26f'); px(0, 25, 48, 7, '#7a5235'); px(15, 25, 1, 7, '#5a3a22'); px(31, 25, 1, 7, '#5a3a22');
+  px(3, 19, 9, 5, '#b0b8c8'); px(5, 21, 1, 1, '#7c7699'); px(8, 21, 1, 1, '#7c7699'); px(6, 23, 1, 1, '#7c7699');
+  px(16, 17, 16, 8, '#2a2a35'); px(18, 23, 5, 1, '#ff4d6d'); px(25, 23, 5, 1, '#ff4d6d');
+  px(18, 15, 12, 7, '#9aa3b5'); px(17, 15, 14, 1, '#c9d1df');
+  if (!reduce) { const s = (frame >> 3) % 4; px(21, 12 - s, 1, 2, 'rgba(255,255,255,.7)'); px(26, 11 - ((s + 2) % 4), 1, 2, 'rgba(255,255,255,.7)'); }
+  px(35, 20, 9, 4, '#f4eedc'); px(36, 19, 7, 2, '#ffe066');
+  // fridge (leftovers)
+  px(49, 2, 14, 30, '#e6eef7'); px(49, 14, 14, 1, '#b8c2d4'); px(60, 6, 1, 5, '#7c7699'); px(60, 17, 1, 8, '#7c7699');
+  px(52, 5, 2, 2, '#ff4d6d'); px(55, 8, 2, 2, '#4dc3ff'); px(52, 19, 4, 4, '#ffcc3d');
+  // right counter: toaster, new snack bag, fruit bowl
+  px(128, 16, 48, 9, '#c98a4b'); px(128, 16, 48, 1, '#e2b26f'); px(128, 25, 48, 7, '#7a5235'); px(143, 25, 1, 7, '#5a3a22'); px(159, 25, 1, 7, '#5a3a22');
+  px(131, 18, 11, 7, '#b0b8c8'); px(133, 18, 3, 1, '#14112a'); px(137, 18, 3, 1, '#14112a'); px(141, 20, 2, 1, '#14112a');
+  px(144, 23, 1, 1, '#a8642f'); px(146, 22, 1, 1, '#a8642f');
+  px(148, 15, 10, 10, '#ff4d6d'); px(149, 15, 8, 1, '#ff8a3d'); px(150, 18, 6, 3, '#ffcc3d');
+  px(163, 21, 10, 4, '#4dc3ff'); px(164, 18, 3, 3, '#ff4d6d'); px(168, 18, 3, 3, '#5fd068'); px(166, 17, 3, 2, '#ffcc3d');
+  // table with chairs
+  px(70, 66, 8, 10, '#7a5235'); px(114, 66, 8, 10, '#7a5235');
+  px(80, 66, 32, 8, '#a8642f'); px(80, 66, 32, 1, '#c98a4b'); px(82, 74, 2, 5, '#5a3a22'); px(108, 74, 2, 5, '#5a3a22');
+  px(86, 68, 7, 3, '#f4eedc'); px(99, 68, 7, 3, '#f4eedc');
+  // pantry
+  px(1, 78, 14, 18, '#7a5235'); px(1, 78, 14, 1, '#a8642f'); px(3, 81, 10, 5, '#3a2618');
+  px(4, 82, 2, 3, '#ffcc3d'); px(7, 82, 2, 3, '#5fd068'); px(10, 82, 2, 3, '#ff8a3d');
+  px(3, 88, 10, 6, '#6b4a2e'); px(11, 90, 1, 2, '#ffcc3d');
+};
+
+SCENARIOS.restaurant.draw = () => {
+  const X = S ? S.setup : {};
+  // dark plank floor
+  for (let y = 16; y < 128; y += 8) {
+    px(0, y, 192, 8, (y / 8) % 2 ? '#5a3a26' : '#4e3220');
+    for (let x = ((y / 8) * 13) % 32; x < 192; x += 32) px(x, y, 1, 8, '#3a2618');
+  }
+  // deep red wall + wainscot
+  px(0, 0, 192, 16, '#6e2a33'); px(0, 0, 192, 2, '#8a3a44'); px(0, 12, 192, 4, '#3a2618'); px(0, 12, 192, 1, '#7a5235');
+  // kitchen pass window under heat lamps
+  px(72, 1, 48, 11, '#2a1a10'); px(74, 3, 44, 7, '#ffb347'); px(74, 3, 44, 1, '#ffe0a0');
+  px(80, 7, 6, 2, '#f4eedc'); px(94, 7, 6, 2, '#f4eedc'); px(108, 7, 6, 2, '#f4eedc');
+  // cuisine decor on the wall
+  if (X.cuisine === 'bread') {
+    px(40, 3, 22, 3, '#d9a560'); px(41, 3, 20, 1, '#e2b26f'); px(44, 7, 20, 3, '#c98a4b'); px(45, 7, 18, 1, '#e2b26f');
+    px(130, 3, 22, 3, '#d9a560'); px(131, 3, 20, 1, '#e2b26f');
+  } else if (X.cuisine === 'gf') {
+    const flags = ['#ff4d6d','#ffcc3d','#5fd068','#4dc3ff','#ff8a3d'];
+    px(0, 2, 72, 1, '#2a1a10'); px(120, 2, 72, 1, '#2a1a10');
+    for (let i = 0, x = 2; x < 192; x += 8, i++) if (x < 70 || x > 121) { px(x, 3, 5, 4, flags[i % 5]); px(x + 1, 7, 3, 1, flags[i % 5]); }
+  } else if (X.cuisine === 'jp') {   // paper lanterns
+    for (const lx of [36, 52, 136, 152]) { px(lx + 2, 1, 1, 2, '#2a1a10'); px(lx, 3, 6, 7, '#ff4d6d'); px(lx + 1, 3, 4, 1, '#ff8a9d'); px(lx, 6, 6, 1, '#c0394f'); px(lx + 2, 10, 2, 1, '#ffcc3d'); }
+  } else {
+    px(30, 3, 30, 8, '#2a1a10'); px(31, 4, 28, 1, '#ff6ec7'); px(31, 9, 28, 1, '#ff6ec7'); px(31, 4, 1, 6, '#ff6ec7'); px(58, 4, 1, 6, '#ff6ec7');
+    px(36, 6, 18, 1, '#4dc3ff');
+  }
+  drawBottom('#6e2a33', '#4a1c22');
+  // menu stand (GF section highlighted)
+  px(12, 22, 8, 10, '#3a2618'); px(9, 30, 14, 2, '#2a1a10');
+  px(5, 16, 22, 8, '#f4eedc'); px(15, 16, 2, 8, '#c9c4de');
+  px(7, 18, 6, 1, '#7c7699'); px(7, 20, 6, 1, '#7c7699'); px(19, 18, 6, 1, '#7c7699'); px(19, 20, 5, 1, '#5fd068'); px(19, 22, 4, 1, '#5fd068');
+  // your table
+  const cloth = X.cuisine === 'gf' ? ['#ffcc3d','#ff8a3d'] : ['#f4eedc', X.cuisine === 'bread' ? '#c0394f' : '#c9c4de'];
+  px(48, 66, 48, 26, cloth[0]);
+  if (X.cuisine === 'bread') { for (let i = 0; i < 48; i += 6) for (let j = 0; j < 26; j += 6) if (((i + j) / 6) % 2) px(48 + i, 66 + j, 6, Math.min(6, 26 - j), 'rgba(192,57,79,.55)'); }
+  else px(48, 88, 48, 4, cloth[1]);
+  px(48, 92, 48, 3, '#3a2618');
+  px(53, 71, 11, 6, '#ffffff'); px(80, 71, 11, 6, '#ffffff');
+  px(66, 77, 12, 7, '#c0394f'); px(67, 74, 2, 4, '#ffcc3d'); px(70, 73, 2, 5, '#ffe066'); px(73, 74, 2, 4, '#ffcc3d'); px(76, 75, 1, 3, '#ffe066');
+  if (X.cuisine === 'bread') { px(82, 80, 11, 6, '#a8642f'); px(83, 77, 4, 4, '#e2b26f'); px(88, 76, 4, 5, '#d9a560'); }
+  else { px(58, 80, 3, 5, '#4dc3ff'); px(86, 80, 3, 5, '#4dc3ff'); }
+  // your purse
+  px(99, 86, 11, 8, '#b0405f'); px(101, 82, 1, 4, '#6e2239'); px(107, 82, 1, 4, '#6e2239'); px(101, 82, 7, 1, '#6e2239'); px(103, 89, 4, 2, '#ffcc3d');
+  // another table
+  px(130, 98, 28, 10, '#f4eedc'); px(130, 108, 28, 2, '#3a2618'); px(134, 100, 7, 4, '#ffffff'); px(147, 100, 7, 4, '#ffffff');
+  // the free soup, if it has arrived and is still there
+  const h = S && S.foods.house;
+  if (S && S.houseArrived && h && !h.removed && h.status !== 'ate') {
+    px(36, 74, 10, 4, '#f4eedc'); px(37, 78, 8, 2, '#c9c4de'); px(37, 73, 8, 2, '#d9a560'); px(39, 73, 1, 1, '#5fd068'); px(42, 73, 1, 1, '#f4eedc');
+    if (!reduce) { const st = (frame >> 3) % 4; px(39, 70 - st, 1, 2, 'rgba(255,255,255,.7)'); px(43, 69 - ((st + 2) % 4), 1, 2, 'rgba(255,255,255,.7)'); }
+  }
+};
+
+function draw() {
+  if (!SC) return;
+  SC.draw();
+  if (S) for (const [ch, id] of SC.dim) if (S.foods[id] && S.foods[id].status === 'ate' && rects[ch]) {
+    const r = rects[ch]; px(r.x0 * 16, r.y0 * 16, (r.x1 - r.x0 + 1) * 16, (r.y1 - r.y0 + 1) * 16, 'rgba(20,17,42,.6)');
+  }
+  const actors = npcs.map((g, i) => ({ y:g.y * 16, f:() => {
+    const bob = reduce ? 0 : ((frame + i * 20) >> 5) & 1, x = g.x * 16 + 3, y = g.y * 16 + 1;
+    if (g.kind === 'host' && SC.id !== 'party') {
+      sprite(x, y, PAL_SERVER, bob);
+      px(x + 2, y + 9 + bob, 6, 3, '#f4eedc'); px(x + 2, y + 9 + bob, 6, 1, '#c9c4de');   // apron
+    } else if (g.kind === 'host') {
+      sprite(x, y, PAL_HOST, bob);
+      px(x + 4, y - 4 + bob, 2, 1, '#ffcc3d'); px(x + 3, y - 3 + bob, 4, 1, '#ff6ec7'); px(x + 2, y - 2 + bob, 6, 1, '#ff6ec7'); px(x + 2, y - 1 + bob, 6, 1, '#4dc3ff');
+    } else {
+      const who = g.kind === 'buddy' ? SC.buddy : SC.npc;
+      const pal = PALS[who.pals[g.n % who.pals.length]];
+      sprite(x, y, pal, bob);
+      if (pal.beard) {   // jawline beard, mouth left showing
+        px(x + 3, y + 4 + bob, 1, 1, pal.beard); px(x + 6, y + 4 + bob, 1, 1, pal.beard);
+        px(x + 3, y + 5 + bob, 4, 1, pal.beard); px(x + 4, y + 6 + bob, 2, 1, pal.beard);
+      }
+      if (who.badge === 'heart') {   // bestie: a little heart floating overhead
+        const hy = y - 6 + bob;
+        px(x + 2, hy, 2, 1, '#ff6ec7'); px(x + 6, hy, 2, 1, '#ff6ec7');
+        px(x + 1, hy + 1, 8, 2, '#ff6ec7'); px(x + 2, hy + 3, 6, 1, '#ff6ec7'); px(x + 3, hy + 4, 4, 1, '#ff6ec7'); px(x + 4, hy + 5, 2, 1, '#ff6ec7');
+        px(x + 2, hy + 1, 1, 1, '#ffd1ec');
+      }
+    }
+  } }));
+  const pal = P.dir === 'up' ? { ...PAL_ME, e:PAL_ME.h } : PAL_ME;
+  actors.push({ y:P.py, f:() => sprite(P.px + 3, P.py + 1, pal, P.moving && !reduce ? (frame >> 2) & 1 : 0) });
+  actors.sort((a, b) => a.y - b.y).forEach(a => a.f());
+
+  if (target && !dlg && (reduce || (frame >> 4) & 1)) {
+    let x0, y0, w, h;
+    if (target.kind === 'npc' || target.kind === 'host' || target.kind === 'buddy') { x0 = target.x * 16; y0 = target.y * 16; w = h = 16; }
+    else { const r = rects[target.ch]; x0 = r.x0 * 16; y0 = r.y0 * 16; w = (r.x1 - r.x0 + 1) * 16; h = (r.y1 - r.y0 + 1) * 16; }
+    ctx.strokeStyle = '#ffcc3d'; ctx.lineWidth = 1; ctx.strokeRect(x0 + .5, y0 + .5, w - 1, h - 1);
+  }
+}
+
+/* ---------- Hidden state panel: the live game state, for the designer ---------- */
+let showState = location.hash === '#debug';
+function renderState() {
+  const panel = $('statePanel');
+  panel.hidden = !(showState && mode === 'play' && S);
+  $('stateBtn').hidden = !(location.hash === '#debug' && mode === 'play');
+  if (panel.hidden) return;
+  const w = Math.max(...Object.keys(S.visits).map(k => k.length), 5);
+  const visits = Object.entries(S.visits).map(([k, n]) => `  ${k.padEnd(w)}  ${n}`).join('\n');
+  const foods = Object.entries(S.foods).map(([id, f]) =>
+    `  ${id}: C ${f.C}, A ${f.A}, status ${f.status || '-'}, asks ${f.asks}, truth ${JSON.stringify(f.truth)}`).join('\n');
+  const sc = { stars:SC.stars, hostHere:SC.hostHere, company:SC.cstars, plateBy:SC.plateBy, truthBoost:SC.truthBoost, serverAccBonus:SC.serverAccBonus, surprise:SC.surprise, pleasant:SC.pleasant, kindGuest:!!S.kindGuest };
+  panel.textContent =
+`setup    ${JSON.stringify(S.setup)}
+scenario ${JSON.stringify(sc)}
+Full ${S.Full}   Hap ${S.Hap}   actions ${S.actions}   asked ${S.asked}
+
+visits
+  ${'place'.padEnd(w)}  n
+${visits}
+
+foods
+${foods}`;
+}
+addEventListener('keydown', e => { if (e.key === '`') { showState = !showState; renderState(); } });
+$('stateBtn').onclick = () => { showState = !showState; renderState(); };
+
+function loop() {
+  frame++;
+  if (mode === 'play') { update(); draw(); renderMsg(); if (frame % 15 === 0) renderState(); }
+  else if (frame % 15 === 0) renderState();
+  requestAnimationFrame(loop);
+}
+loop();
+})();
+</script>
+</body>
+</html>
