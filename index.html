@@ -125,7 +125,7 @@ canvas{width:100%;height:auto;aspect-ratio:4/3;image-rendering:pixelated;image-r
     <div class="box">
       <h2>HOW IT WORKS</h2>
       <dl class="rules">
-        <dt>HUNGER</dt><dd>0 to 100. Starts partway up, depending on where you are. Goes up with every question you ask and everything you walk up to. Eating brings it down.</dd>
+        <dt>FULLNESS</dt><dd>0 to 100. Starts partway down, depending on where you are. Drops with every question you ask and everything you walk up to. Eating fills it back up.</dd>
         <dt>HAPPY</dt><dd>0 to 100. Starts mostly up, depending on where you are. Drops as you get hungrier, when you ask follow-up questions (unless you're asking someone who gets it), and when people have opinions about your diet. Talking to people who get it brings it back up.</dd>
         <dt>CERTAINTY</dt><dd>0 to 100. How sure you are that a food is safe. Each food starts somewhere different, and every answer moves it. Answer the way it really goes for you.</dd>
         <dt>RISK</dt><dd>0 to 100%. The real chance a food makes you sick. It stays hidden until the end. When you eat, the game rolls against it.</dd>
@@ -135,9 +135,9 @@ canvas{width:100%;height:auto;aspect-ratio:4/3;image-rendering:pixelated;image-r
       <h2>HOW IT ENDS</h2>
       <dl class="rules">
         <dt>GLUTENED</dt><dd>You ate something that made you sick.</dd>
-        <dt>HANGRY</dt><dd>Hunger hit 100.</dd>
+        <dt>HANGRY</dt><dd>Fullness hit 0.</dd>
         <dt>MAX GRUMPY</dt><dd>Happy hit 0.</dd>
-        <dt>SAFE</dt><dd>You left with hunger at 40 or below and happy at 60 or above.</dd>
+        <dt>SAFE</dt><dd>You left with fullness and happy both at 60 or above.</dd>
         <dt>HANGING BY A THREAD</dt><dd>You left any other way.</dd>
       </dl>
     </div>
@@ -152,7 +152,7 @@ canvas{width:100%;height:auto;aspect-ratio:4/3;image-rendering:pixelated;image-r
   <section id="play" class="stack" hidden>
     <div class="topbar"><button class="btn ghost" id="quit">&#9664; MENU</button></div>
     <div class="hud">
-      <div class="meter"><span class="lbl">HUNGER</span><div class="bar"><i id="hBar"></i></div><span class="num" id="hNum">0</span></div>
+      <div class="meter"><span class="lbl">FULLNESS</span><div class="bar"><i id="fBar"></i></div><span class="num" id="fNum">0</span></div>
       <div class="meter"><span class="lbl">HAPPY</span><div class="bar"><i id="pBar"></i></div><span class="num" id="pNum">0</span></div>
       <div class="snk"><span class="lbl">SNACKS</span><div class="pips" id="pips"></div><span class="num" id="sNum"></span></div>
     </div>
@@ -205,7 +205,7 @@ const SNACK_STEP = text => ({ id:'snacks', title:'DID YOU PACK SNACKS?', text, o
 
 /* ---------------- PARTY ---------------- */
 SCENARIOS.party = {
-  id:'party', startH:60, startHap:80, qcost:[0],
+  id:'party', startFull:40, startHap:80, qcost:[0],
   qGuide:['You check what you can see for yourself.', "Looking takes time, not happiness. Anything you can't see, you'll have to ask someone."],
   decay:[0, 2], // every action, each uneaten food's hidden risk creeps up by 0–2 points
   backNote:"It's been sitting out longer. More hands, more spoons.",
@@ -215,7 +215,7 @@ SCENARIOS.party = {
     { id:'host', title:"WHO'S HOSTING?", text:'Rate how much you trust the host with your food.',
       opts:[1, 2, 3, 4, 5].map(n => ({ label:'★'.repeat(n), key:String(n),
         mod:{ base:{ C:0, A:0, r:[-5, 10] }, dC:(n - 3) * 8, dA:[16, 8, 0, -8, -18][n - 1], startHap:80 + (n - 3) * 5 } })) },
-    SNACK_STEP("Each one knocks hunger down by 20. They're safe, but eating your own rice cakes while everyone else eats costs a little happiness."),
+    SNACK_STEP("Each one fills you up by 20. They're safe, but eating your own rice cakes while everyone else eats costs a little happiness."),
   ],
 
   /* ASKING PEOPLE. Each list is indexed by host stars: [1★, 2★, 3★, 4★, 5★]. */
@@ -262,7 +262,7 @@ SCENARIOS.party = {
   ]},
   snack:{ unlimited:false, hap:5, title:'YOUR BAG', blurb:"Snacks you packed. You know exactly what's in them.",
     eat:'EAT A SNACK', close:'CLOSE BAG', approach:'You dig through your bag.',
-    note:'Hunger −20 · Happy −5. Rice cakes in the corner while everyone else eats the good stuff.' },
+    note:'Fullness +20 · Happy −5. Rice cakes in the corner while everyone else eats the good stuff.' },
   door:{ title:'HEAD HOME?', go:'LEAVE', stay:'STAY' },
   dim:[['T','buffet'],['K','setaside']],
   endText:{},
@@ -343,7 +343,7 @@ SCENARIOS.party = {
 
 /* ---------------- HOME: ALONE OR W/ MARCUS ---------------- */
 SCENARIOS.home = {
-  id:'home', startH:50, qcost:[0],
+  id:'home', startFull:50, qcost:[0],
   setup:[
     { id:'who', title:"WHO'S HOME?", opts:[
       { label:'Just me', key:'alone', mod:{ npc:null, startHap:85, intro:'Home alone. Your kitchen, your system.',
@@ -377,7 +377,7 @@ SCENARIOS.home = {
   ]},
   snack:{ unlimited:true, hap:0, title:'THE PANTRY', blurb:'The gluten-free side. Marcus puts the groceries away by gluten status, every time.',
     eat:'GRAB A SNACK', close:'CLOSE PANTRY', approach:'You open the pantry.',
-    note:'Hunger −20. Boring, safe, and yours.' },
+    note:'Fullness +20. Boring, safe, and yours.' },
   door:{ title:'CALL IT A NIGHT?', go:'CALL IT A NIGHT', stay:'KEEP GOING' },
   dim:[['M','marcus'],['F','leftovers'],['K','newsnack']],
   endText:{
@@ -494,7 +494,7 @@ const NPC_COWORK = { name:'Coworker', prompt:'Talk to your coworkers', two:true,
 const WITH_FRIEND = X => X.who === 'marcus' || X.who === 'bestie';
 
 SCENARIOS.restaurant = {
-  id:'restaurant', startH:55, startHap:80, qcost:[0],
+  id:'restaurant', startFull:45, startHap:80, qcost:[0],
   qGuide:['You check what you can see for yourself.', "Anything you can't see, you'll have to ask your server about."],
   aria:'A restaurant dining room. You start at the front door.',
   intro: X => ({
@@ -509,7 +509,7 @@ SCENARIOS.restaurant = {
       { label:'Marcus', key:'marcus', mod:{ npc:NPC_MARCUS_OUT, socialMult:0 } },
       { label:"A bestie who'll ask for me", key:'bestie', mod:{ npc:NPC_BESTIE, socialMult:0.34 } },
       { label:"Coworkers, or people I don't know well", key:'cowork', mod:{ npc:NPC_COWORK, socialMult:1.5 } },
-      { label:'Just me', key:'solo', mod:{ npc:null } } ] },
+      { label:'Just me', key:'solo', soon:true, mod:{ npc:null } } ] },
     { id:'place', title:'HOW DID THIS PLACE GET PICKED?', opts:[
       { label:'Our place. Tested, usually safe.', key:'known', mod:{ base:{ C:75, A:25, r:[-5,15] } } },
       { label:'They picked it and vetted it for me', key:'vetted', when:WITH_FRIEND,
@@ -524,7 +524,7 @@ SCENARIOS.restaurant = {
       { label:'Japanese. Soy sauce in everything, but sushi can be safe.', key:'jp', mod:{ dC:0, dA:5 } },
       { label:'American. A little of everything.', key:'mix', mod:{} },
       { label:'Italian. Famous for their homemade bread!!', key:'bread', mod:{ dC:-15, dA:15 } } ] },
-    SNACK_STEP('Purse snacks. Each one knocks hunger down by 20, but eating them under the table costs a little happiness.'),
+    SNACK_STEP('Purse snacks. Each one fills you up by 20, but eating them under the table costs a little happiness.'),
   ],
 
   /* Runs after the setup picks: server trust, the planned dish, and the rare surprises. */
@@ -584,7 +584,7 @@ SCENARIOS.restaurant = {
   npc:null,
   snack:{ unlimited:false, hap:5, title:'YOUR PURSE', blurb:"Emergency snacks. You know exactly what's in them.",
     eat:'EAT A SNACK', close:'CLOSE PURSE', approach:'You dig through your purse.',
-    note:'Hunger −20 · Happy −5. Rice cakes under the table, at a restaurant.' },
+    note:'Fullness +20 · Happy −5. Rice cakes under the table, at a restaurant.' },
   door:{ title:'ASK FOR THE CHECK?', go:'GET THE CHECK', stay:'NOT YET' },
   dim:[['T','fries'],['U','house']],
   menu:['gfitem', 'modified'],   // dishes you pick from the menu
@@ -692,7 +692,7 @@ SCENARIOS.restaurant = {
     /* Rare: shows up partway through, on the house, because the staff know your friend.
        While it sits in front of you, every action makes you a little hungrier. */
     house:{
-      name:'ON THE HOUSE: SOUP', short:'Free soup', fill:15, c:35, a:45, surprise:true,
+      name:'ON THE HOUSE: SOUP', short:'Free soup', fill:15, c:60, a:45, abs:true, surprise:true,   // abs: fixed numbers, not added to the place's base
       blurb:"The staff brought soup for the table, on the house, because they know your friend. It smells amazing.",
       qs:[
         { id:'bits', text:'Can you see crunchy bits or noodles in it?', opts:[
@@ -770,11 +770,12 @@ function newGame(id, picks = {}) {
   loadScenario(sc);
   lastSnacks = SC.snack.unlimited ? 0 : snacks;
   const setup = {}; for (const k in picks) setup[k] = picks[k].key;
-  S = { H:SC.startH, Hap:SC.startHap ?? 100, snacks:SC.snack.unlimited ? Infinity : snacks, snacksEaten:0, asked:0, foods:{}, setup, otherDiscount:0 };
+  S = { Full:SC.startFull, Hap:SC.startHap ?? 100, snacks:SC.snack.unlimited ? Infinity : snacks, snacksEaten:0, asked:0, foods:{}, setup, otherDiscount:0 };
   for (const fid in SC.foods) {
     const F = SC.foods[fid], B = SC.base;
-    const C = clamp(B ? B.C + F.c : F.c);
-    let A = clamp(B ? B.A + F.a + ri(B.r) : F.a + ri([-5,10]));
+    const rel = B && !F.abs;   // most foods are offsets from the place's base; abs foods use their own numbers
+    const C = clamp(rel ? B.C + F.c : F.c);
+    let A = clamp(rel ? B.A + F.a + ri(B.r) : F.a + ri(B ? B.r : [-5,10]));
     // Questions only a person can answer: roll the hidden truth now. It's part of the real risk from the start.
     const truth = {};
     for (const q of F.qs) if (q.ask) {
@@ -831,21 +832,22 @@ $('setupBox').addEventListener('click', e => {
   if (++SU.step >= steps.length) newGame(SU.id, SU.picks); else renderSetup();
 });
 
-/* One action: hunger change, then happiness fallout. Returns deltas, or null if the game ended. */
+/* One action: fullness change (negative = it takes time, you get hungrier), then happiness fallout.
+   Returns the deltas, or null if the game ended. */
 const tempting = () => { const h = S.foods.house; return S.houseArrived && h && !h.removed && h.status !== 'ate' && h.status !== 'glutened'; };
-function act(dH, social = 0) {
-  const h0 = S.H, p0 = S.Hap;
-  if (tempting()) dH += 2;   // the free soup is sitting right there, and it smells amazing
+function act(dF, social = 0) {
+  const f0 = S.Full, p0 = S.Hap;
+  if (tempting()) dF -= 2;   // the free soup is sitting right there, and it smells amazing
   if (SC.decay) for (const f of Object.values(S.foods)) if (f.status !== 'ate' && f.status !== 'glutened') f.A = clamp(f.A + ri(SC.decay));
-  S.H = clamp(S.H + dH);
-  if (dH > 0 && S.H > 60) S.Hap -= 5;
+  S.Full = clamp(S.Full + dF);
+  if (dF < 0 && S.Full < 40) S.Hap -= 5;   // getting hungry makes you grumpy
   S.Hap = clamp(S.Hap - social);
   hud();
-  if (S.H >= 100) { end('hangry'); return null; }
+  if (S.Full <= 0) { end('hangry'); return null; }
   if (S.Hap <= 0) { end('grumpy'); return null; }
   S.actions++;
   if (SC.surprise && !S.houseArrived && S.actions >= S.surpriseAt) arriveHouse();
-  return { dH:S.H - h0, dP:S.Hap - p0 };
+  return { dF:S.Full - f0, dP:S.Hap - p0 };
 }
 /* The rare on-the-house food: put it on the map next to your table. */
 function arriveHouse() {
@@ -856,7 +858,7 @@ function arriveHouse() {
   S.houseArrived = true;
   flash('Your server sets down soup for the table, on the house, because they know your friend. It smells amazing.', 6000, true);
 }
-const deltaNote = d => [d.dH ? `Hunger ${sign(d.dH)}` : '', d.dP ? `Happy ${sign(d.dP)}` : ''].filter(Boolean).join(' · ');
+const deltaNote = d => [d.dF ? `Fullness ${sign(d.dF)}` : '', d.dP ? `Happy ${sign(d.dP)}` : ''].filter(Boolean).join(' · ');
 
 /* Happiness cost of the next question at this food: the first is free, then it wears on you. */
 const socialMult = () => SC.socialMult ?? 1;
@@ -870,7 +872,7 @@ const meterColor = (v, invert) => {
   return bad ? 'var(--bad)' : warn ? 'var(--warn)' : 'var(--good)';
 };
 function hud() {
-  $('hBar').style.width = S.H + '%'; $('hBar').style.backgroundColor = meterColor(S.H, true); $('hNum').textContent = S.H;
+  $('fBar').style.width = S.Full + '%'; $('fBar').style.backgroundColor = meterColor(S.Full, false); $('fNum').textContent = S.Full;
   $('pBar').style.width = S.Hap + '%'; $('pBar').style.backgroundColor = meterColor(S.Hap, false); $('pNum').textContent = S.Hap;
   if (SC.snack.unlimited) { $('pips').textContent = 'pantry, all you want'; $('sNum').textContent = ''; return; }
   const total = lastSnacks;
@@ -922,7 +924,7 @@ function interact() {
   }
   if (k === 'door') { dlg = { kind:'door' }; openDialog(); renderDoor(); return; }
   if (k === 'snacks') {
-    const d = act(3); if (!d) return;
+    const d = act(-3); if (!d) return;
     dlg = { kind:'snacks', note:`${SC.snack.approach} ${deltaNote(d)}` }; openDialog(); renderSnacks(); return;
   }
   if (k === 'menu') { dlg = { kind:'menu' }; openDialog(); renderMenu(); return; }
@@ -942,7 +944,7 @@ function openFood(k) {
   if (f.removed) { flash('Your server already took that back to the kitchen.'); return; }
   if (f.status === 'ate') { flash('You already ate that.'); return; }
   const back = f.status === 'walked';
-  const d = act(3); if (!d) return;
+  const d = act(-3); if (!d) return;
   f.status = null; f.visited = true;
   dlg = { kind:'food', id:k, sub:null, stage: back ? 'look' : 'first',
           note: back ? `You come back for another look.${SC.backNote ? ' ' + SC.backNote : ''} ${deltaNote(d)}` : `You walk over. ${deltaNote(d)}` };
@@ -982,6 +984,7 @@ function openAsks() {
     const F = SC.foods[fid], f = S.foods[fid];
     if (F.surprise && !S.houseArrived) continue;
     if (f.removed || f.status === 'ate' || f.status === 'glutened') continue;
+    if (!S.visits[fid]) continue;   // only ask about food you've actually seen
     for (const q of F.qs) if (q.ask && !f.ans[q.id]) out.push({ fid, q });
   }
   return out;
@@ -1007,7 +1010,7 @@ function renderPerson() {
   let h = `<h2>${title}</h2><p class="blurb">${blurb}</p><p class="note">${dlg.note || ''}</p>`;
   if (asks.length) h += `<p class="muted">${who === 'friend' ? 'Will you ask about:' : "Ask about something you couldn't check for yourself:"}</p>
        <div class="stack">${asks.map((a, i) => `<button class="btn" data-ask="${i}">${SC.foods[a.fid].short}: ${a.q.text}${costTag(askCost(who, S.foods[a.fid]))}</button>`).join('')}</div>`;
-  else if (who !== 'coworker') h += `<p class="muted">You've asked about everything you can.</p>`;
+  else if (who !== 'coworker') h += `<p class="muted">${Object.keys(SC.foods).some(id => S.visits[id]) ? "You've asked about everything you've seen so far." : "You haven't looked at any of the food yet, so there's nothing to ask about."}</p>`;
   h += `<div class="row"><button class="btn" data-chat>JUST CHAT</button><button class="btn ghost" data-close>WALK AWAY</button></div>`;
   D.innerHTML = h; focusFirst();
 }
@@ -1030,7 +1033,7 @@ function personClick(b) {
   const helpP = viaFriend ? Math.max(pp.helps.host[i], 0.95) : pp.helps[answerer][i];
   if (Math.random() >= helpP) {
     const line = answerer === 'host' ? pick(pp.unhelpHost) : pick(SC.npc.quips);
-    const d = act(5, viaFriend ? 0 : 4); if (!d) return;
+    const d = act(-5, viaFriend ? 0 : 4); if (!d) return;
     dlg.note = `${by}${line.t} No real answer. ${deltaNote(d)}`; renderPerson(); return;
   }
   // They help, and they pick the answer: usually the truth, more often when they're more trustworthy.
@@ -1040,7 +1043,7 @@ function personClick(b) {
   if (Math.random() >= acc) say = truthKey === good ? 'u' : (Math.random() < 0.7 ? good : 'u');
   const rep = q.reports[say];
   const dc = rep.c + (who === 'host' ? ri(pp.hostBonus[i]) : 0);
-  const d = act(5, ri(askCost(who, f))); if (!d) return;
+  const d = act(-5, ri(askCost(who, f))); if (!d) return;
   f.C = clamp(f.C + dc); f.asks++; S.asked++;
   if (f.status !== 'ate') f.Cat = f.C;
   const label = who === 'guest' ? 'Guest' : (pp.hostShort || 'Host');
@@ -1085,7 +1088,7 @@ function renderSnacks() {
 function renderDoor() {
   const eaten = Object.values(S.foods).filter(f => f.status === 'ate').length;
   D.innerHTML = `<h2>${SC.door.title}</h2>
-    <p>Hunger ${S.H}, happy ${S.Hap}. You ate ${eaten ? eaten + ' thing' + (eaten > 1 ? 's' : '') : 'nothing'}${S.snacksEaten ? `, plus ${S.snacksEaten} snack${S.snacksEaten > 1 ? 's' : ''}` : ''}.</p>
+    <p>Fullness ${S.Full}, happy ${S.Hap}. You ate ${eaten ? eaten + ' thing' + (eaten > 1 ? 's' : '') : 'nothing'}${S.snacksEaten ? `, plus ${S.snacksEaten} snack${S.snacksEaten > 1 ? 's' : ''}` : ''}.</p>
     <div class="row"><button class="btn stop" data-leave>${SC.door.go}</button><button class="btn ghost" data-close>${SC.door.stay}</button></div>`;
   focusFirst();
 }
@@ -1098,7 +1101,7 @@ D.addEventListener('click', e => {
     const m = SC.snack;
     if (!m.unlimited) S.snacks--;
     S.snacksEaten++;
-    S.H = clamp(S.H - 20); S.Hap = clamp(S.Hap - m.hap); hud();
+    S.Full = clamp(S.Full + 20); S.Hap = clamp(S.Hap - m.hap); hud();
     if (S.Hap <= 0) { closeDialog(); end('grumpy'); return; }
     dlg.note = m.note; renderSnacks(); return;
   }
@@ -1122,7 +1125,7 @@ D.addEventListener('click', e => {
   if (b.hasAttribute('data-back')) { dlg.sub = null; renderFood(); return; }
   if (b.dataset.opt != null) {
     const q = F.qs.find(q => q.id === dlg.sub), o = qOpts(q)[+b.dataset.opt];
-    const d = act(5, qCost(f, q)); if (!d) return;
+    const d = act(-5, qCost(f, q)); if (!d) return;
     f.C = clamp(f.C + o.c);
     f.A = clamp(f.A + o.a + ri(o.r || [0,0]));
     f.ans[q.id] = { key:o.key, label:o.label }; S.asked++;
@@ -1132,19 +1135,19 @@ D.addEventListener('click', e => {
   if (b.hasAttribute('data-eat') || b.hasAttribute('data-trust')) {
     f.Cat = f.C;
     if (Math.random() * 100 < f.A) { f.status = 'glutened'; const gid = dlg.id; closeDialog(); end('glutened', gid); return; }
-    f.status = 'ate'; S.H = clamp(S.H - F.fill); hud(); closeDialog();
-    flash(`You eat. Hunger −${F.fill}. So far, so good.`, 3200, true); return;
+    f.status = 'ate'; S.Full = clamp(S.Full + F.fill); hud(); closeDialog();
+    flash(`You eat. Fullness +${F.fill}. So far, so good.`, 3200, true); return;
   }
   if (b.hasAttribute('data-walk')) {
     f.Cat = f.C; f.status = 'walked'; f.how = 'walk'; closeDialog();
-    const d = act(3); if (!d) return;
+    const d = act(-3); if (!d) return;
     flash(`You walk away. Still hungry. You can come back if you change your mind. ${deltaNote(d)}`, 4200);
   }
 });
 
 /* ---------- End & reveal ---------- */
 function end(kind, culprit) {
-  if (!kind) kind = (S.H <= 40 && S.Hap >= 60) ? 'safe' : 'thread';
+  if (!kind) kind = (S.Full >= 60 && S.Hap >= 60) ? 'safe' : 'thread';
   closeDialog();
   const cf = culprit ? S.foods[culprit] : Object.values(S.foods).find(f => f.status === 'glutened');
   const E = {
@@ -1186,7 +1189,7 @@ function end(kind, culprit) {
   }).join('');
 
   $('endBox').innerHTML = `<div class="big" style="color:${E.c}">${E.t}</div><p>${E.l}</p>
-    <div class="stats"><span>Hunger<b>${S.H}</b></span><span>Happy<b>${S.Hap}</b></span><span>Questions<b>${S.asked}</b></span><span>Snacks<b>${S.snacksEaten}</b></span></div>
+    <div class="stats"><span>Fullness<b>${S.Full}</b></span><span>Happy<b>${S.Hap}</b></span><span>Questions<b>${S.asked}</b></span><span>Snacks<b>${S.snacksEaten}</b></span></div>
     <h2>WHAT WAS ACTUALLY GOING ON</h2>${cards || `<p class="muted">You didn't look into anything this time.</p>`}
     ${skipped.length ? `<h2>OPTIONS YOU DIDN'T EXPLORE</h2><ul class="skipped">${skipped.map(n => `<li>${n}</li>`).join('')}</ul>` : ''}
     <div class="row"><button class="btn go" id="menu">RETURN TO MENU</button></div>`;
@@ -1442,7 +1445,7 @@ function renderState() {
   panel.textContent =
 `setup    ${JSON.stringify(S.setup)}
 scenario ${JSON.stringify(sc)}
-H ${S.H}   Hap ${S.Hap}   actions ${S.actions}   asked ${S.asked}
+Full ${S.Full}   Hap ${S.Hap}   actions ${S.actions}   asked ${S.asked}
 
 visits
   ${'place'.padEnd(w)}  n
